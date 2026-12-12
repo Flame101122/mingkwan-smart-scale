@@ -3312,6 +3312,206 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
 </script>
 
 
+ <style>
+/* ===== r42 add-on: อ่านบัตรประชาชน + เครื่องพิมพ์ WiFi ===== */
+.wfi{display:flex;gap:10px;align-items:center;padding:9px 10px;border:1px solid #8884;border-radius:10px;margin:6px 0;cursor:pointer}
+.wfi.sel{border-color:#16a34a;background:#16a34a14}
+.wfi input{width:auto;margin:0}
+.wfi b{font-variant-numeric:tabular-nums}
+#idm{border:0;padding:0;background:transparent;max-width:100vw;max-height:100vh;width:100%;height:100%;font-family:inherit;color:inherit}
+#idm[open]{display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box}
+#idm::backdrop{background:#000a}
+#idm .box{background:var(--c,#fff);color:var(--t,#1d2733);width:min(560px,100%);max-height:92vh;overflow:auto;border-radius:16px;padding:18px;box-shadow:0 20px 60px #0008}
+#idm h3{margin:0 0 10px;font-size:18px}
+#idm .st{padding:18px 8px;text-align:center;line-height:1.6}
+#idm .st .big{font-size:42px}
+#idm .st small{display:block;opacity:.7;margin-top:6px}
+#idm .card{display:flex;gap:14px;flex-wrap:wrap}
+#idm .ph{width:120px;height:150px;border-radius:10px;background:#8883;object-fit:cover;flex:none;display:flex;align-items:center;justify-content:center;font-size:40px}
+#idm .kv{flex:1;min-width:200px;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:15px;align-content:start}
+#idm .kv span{opacity:.65;white-space:nowrap}
+#idm .kv b{word-break:break-word}
+#idm .cid{font-size:22px;font-variant-numeric:tabular-nums;letter-spacing:.5px}
+#idm .flag{margin-top:10px;padding:8px 10px;border-radius:8px;font-size:14px}
+#idm .flag.bad{background:#fde8e8;color:#991b1b}#idm .flag.ok{background:#e8f7ee;color:#166534}
+#idm .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+#idm .acts button{padding:9px 14px;border-radius:9px;border:1px solid #8885;background:transparent;color:inherit;font-size:15px;cursor:pointer}
+#idm .acts button.pri{background:#16a34a;color:#fff;border-color:#16a34a;font-weight:700}
+#idm .note{margin-top:10px;font-size:12px;opacity:.65}
+</style>
+<script>
+// ===== r42 add-on: (1) อ่านบัตรประชาชนในหน้าต่างตรวจ/จ่ายบิล (2) เครื่องพิมพ์ใบเสร็จผ่าน WiFi — ผ่านโปรแกรมช่วยในเครื่องหน้าร้าน mk_local_agent.py =====
+// วางต่อท้ายสคริปต์สุดท้ายก่อน <script> ของ serviceWorker | ไม่แก้โค้ดเดิม (ลบ <style>+<script> ก้อนนี้ = กลับเป็นเหมือนเดิม)
+// (1) ปุ่ม "🪪 อ่านบัตร" อยู่ข้างปุ่ม 🖨 ใบเสร็จ ในหน้าต่างตรวจ/จ่ายบิล; อ่านแล้ว "แสดงบนจอเท่านั้น" ไม่บันทึกลงฐาน/เครื่อง
+// (2) เพิ่มปุ่ม "📶 เชื่อมต่อเครื่องพิมพ์ผ่าน WiFi" ในหน้าต่าง 🖨 เครื่องพิมพ์; ถ้าเปิดใช้ ทุกการพิมพ์ใบเสร็จจะส่งเป็น ESC/POS ไปพอร์ต 9100 ของเครื่องพิมพ์ (ล้มเหลว = พิมพ์ผ่านเบราว์เซอร์แทน)
+(function(){
+ if(window.__mk42)return;window.__mk42=1;
+ const DEF='http://127.0.0.1:8765';
+ const agent=()=>{try{return localStorage.getItem('mk_idagent')||DEF}catch(e){return DEF}};
+ async function call(path,ms){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);
+  try{const r=await fetch(agent()+path,{signal:c.signal,cache:'no-store'});let j={};try{j=await r.json()}catch(e){}return{ok:r.ok,status:r.status,j}}finally{clearTimeout(t)}}
+ const escH=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ try{
+  if(!document.getElementById('idm')){
+  document.body.insertAdjacentHTML('beforeend','<dialog id="idm"><div class="box" id="idbox"></div></dialog>');
+  const M=document.getElementById('idm'),BX=document.getElementById('idbox');
+  let run=0,ctx={};   // run = รหัสรอบการอ่าน (ปิด/อ่านใหม่แล้วรอบเก่าหยุด); ctx = บิลที่กำลังตรวจ
+
+  const MON=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+  function fmtDate(s){s=String(s||'');if(!/^\d{8}$/.test(s))return s||'-';if(s.startsWith('9999'))return 'ตลอดชีวิต';
+   const y=s.slice(0,4),m=+s.slice(4,6),d=+s.slice(6,8);return (d?d+' ':'')+(m?MON[m-1]+' ':'')+y}
+  function ageOf(s){s=String(s||'');if(!/^\d{8}$/.test(s))return null;const y=+s.slice(0,4)-543,m=+s.slice(4,6),d=+s.slice(6,8),n=new Date();
+   let a=n.getFullYear()-y;if(m&&(n.getMonth()+1<m||(n.getMonth()+1==m&&d&&n.getDate()<d)))a--;return a}
+  function expired(s){s=String(s||'');if(!/^\d{8}$/.test(s)||s.startsWith('9999'))return false;
+   const y=+s.slice(0,4)-543,m=(+s.slice(4,6))||12,d=(+s.slice(6,8))||28,e=new Date(y,m-1,d,23,59,59);return e<new Date()}
+  const cidFmt=c=>/^\d{13}$/.test(c)?c.replace(/^(\d)(\d{4})(\d{5})(\d{2})(\d)$/,'$1-$2-$3-$4-$5'):c;
+
+  function show(html){BX.innerHTML=html}
+  function state(icon,title,sub,btns){show('<h3>🪪 อ่านบัตรประชาชน</h3><div class="st"><div class="big">'+icon+'</div><b>'+escH(title)+'</b>'+(sub?'<small>'+sub+'</small>':'')+'</div><div class="acts">'+(btns||'')+'<button data-a="close">ปิด</button></div>')}
+
+  async function start(){
+   const me=++run;if(!M.open)M.showModal();
+   state('⏳','กำลังเชื่อมต่อโปรแกรมอ่านบัตร…','');
+   let st;
+   try{const p=await call('/ping',3500);if(!p.ok)throw 0;st=await call('/status',4000)}
+   catch(e){if(me!==run)return;
+    return state('🔌','ยังไม่ได้เปิดโปรแกรมอ่านบัตรในเครื่องนี้','เปิดโปรแกรม <b>thai_id_agent.py</b> ค้างไว้ที่เครื่องหน้าร้าน แล้วกด "ลองใหม่"<br>(ถ้าเบราว์เซอร์ถามสิทธิ์เข้าถึงอุปกรณ์ในเครือข่ายภายใน ให้กด อนุญาต)','<button class="pri" data-a="retry">ลองใหม่</button>')}
+   const t0=Date.now();
+   for(;;){
+    if(me!==run)return;
+    const j=st.j||{};
+    if(!st.ok)return state('⚠️','โปรแกรมอ่านบัตรไม่ยอมรับคำขอ',escH(j.error||'ตรวจค่า --origin ของโปรแกรมให้ตรงกับที่อยู่เว็บร้าน'),'<button class="pri" data-a="retry">ลองใหม่</button>');
+    if(j.error&&!j.reader)return state('⚠️','โปรแกรมอ่านบัตรมีปัญหา',escH(j.error),'<button class="pri" data-a="retry">ลองใหม่</button>');
+    if(!j.reader)state('🔎','ไม่พบเครื่องอ่านบัตร','เสียบสาย USB ของเครื่องอ่านบัตร แล้วรอสักครู่ (จะลองให้เองอัตโนมัติ)');
+    else if(!j.card)state('💳','เสียบบัตรประชาชนในเครื่องอ่าน','เครื่องอ่าน: '+escH(j.reader)+'<small>หันชิปเข้าด้านเดียวกับเครื่อง เสียบให้สุด</small>');
+    else break;
+    if(Date.now()-t0>90000)return state('⌛','รอบัตรนานเกินไป','','<button class="pri" data-a="retry">ลองใหม่</button>');
+    await new Promise(r=>setTimeout(r,1500));
+    try{st=await call('/status',4000)}catch(e){return state('🔌','การเชื่อมต่อโปรแกรมอ่านบัตรหลุด','','<button class="pri" data-a="retry">ลองใหม่</button>')}
+   }
+   state('📖','กำลังอ่านบัตร… อย่าดึงบัตรออก','ประมาณ 5–10 วินาที (รวมรูปถ่าย)');
+   let r;
+   try{r=await call('/read?photo=1',45000)}catch(e){if(me!==run)return;return state('⚠️','อ่านบัตรไม่สำเร็จ',escH(e&&e.name=='AbortError'?'หมดเวลา':String(e)),'<button class="pri" data-a="retry">อ่านใหม่</button>')}
+   if(me!==run)return;
+   if(!r.ok)return state('⚠️','อ่านบัตรไม่สำเร็จ',escH((r.j&&r.j.error)||('รหัส '+r.status)),'<button class="pri" data-a="retry">อ่านใหม่</button>');
+   render(r.j)}
+
+  function render(c){
+   const age=ageOf(c.dob),exp=expired(c.expiry);
+   const ph=c.photo_b64?'<img class="ph" alt="" src="data:image/jpeg;base64,'+c.photo_b64+'">':'<div class="ph">👤</div>';
+   const flags=[];
+   if(exp)flags.push('<div class="flag bad">⚠ บัตรหมดอายุแล้ว (หมดอายุ '+escH(fmtDate(c.expiry))+')</div>');
+   if(c.cid&&c.cid_valid===false)flags.push('<div class="flag bad">⚠ เลขบัตรไม่ผ่านการตรวจเลขหลักสุดท้าย อาจอ่านผิดหรือบัตรผิดปกติ</div>');
+   if(!exp&&c.cid_valid!==false)flags.push('<div class="flag ok">✓ บัตรยังไม่หมดอายุ และเลขบัตรผ่านการตรวจเบื้องต้น</div>');
+   show('<h3>🪪 ข้อมูลบัตรประชาชน</h3><div class="card">'+ph+'<div class="kv">'
+    +'<span>เลขบัตร</span><b class="cid">'+escH(cidFmt(c.cid))+'</b>'
+    +'<span>ชื่อ-สกุล</span><b>'+escH(c.name_th)+'</b>'
+    +'<span>ภาษาอังกฤษ</span><b>'+escH(c.name_en||'-')+'</b>'
+    +'<span>เกิด</span><b>'+escH(fmtDate(c.dob))+(age!=null?' (อายุ '+age+' ปี)':'')+'</b>'
+    +'<span>เพศ</span><b>'+escH(c.gender||'-')+'</b>'
+    +(ctx.seller?'<span>ชื่อในบิล</span><b>'+escH(ctx.seller)+'</b>':'')
+    +'<span>ที่อยู่</span><b>'+escH(c.address||'-')+'</b>'
+    +'<span>ออกบัตร</span><b>'+escH(fmtDate(c.issue_date))+' · '+escH(c.issuer||'')+'</b>'
+    +'<span>หมดอายุ</span><b>'+escH(fmtDate(c.expiry))+'</b></div></div>'
+    +flags.join('')
+    +'<div class="acts"><button class="pri" data-a="retry">🔄 อ่านใหม่</button><button data-a="close">ปิด</button></div>'
+    +'<div class="note">ข้อมูลแสดงบนจอนี้เท่านั้น ไม่ได้บันทึกลงระบบ — เมื่อปิดหน้าต่าง ข้อมูลจะถูกล้างออกจากหน้าจอ</div>')}
+
+  function close(){run++;if(M.open)M.close();BX.innerHTML=''}
+  M.addEventListener('close',()=>{run++;BX.innerHTML=''});   // Esc ก็ล้างข้อมูลออกจากหน้าจอ
+  BX.addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(!b)return;const a=b.dataset.a;
+   if(a==='close')close();else if(a==='retry')start();});
+  M.addEventListener('click',e=>{if(e.target===M)close()});
+  // ปุ่ม "🪪 อ่านบัตร" แทรกในหน้าต่างตรวจ/จ่ายบิล ถัดจากปุ่ม 🖨 ใบเสร็จ (ขนาดเท่ากัน) — เห็นเฉพาะผู้จ่ายเงิน/แอดมิน
+  const shb1=window.showBill;
+  if(typeof shb1==='function')window.showBill=function(id){
+   const p=shb1.apply(this,arguments);
+   try{const d=document.getElementById('bdlg');if(!d||d.querySelector('.mkIdRead'))return p;
+    if(!((typeof adm!=='undefined'&&adm)||(typeof cash!=='undefined'&&cash)))return p;
+    const b=(typeof B!=='undefined'&&B.find(x=>x.id==id))||(typeof HB!=='undefined'&&HB.find(x=>x.id==id))||{};
+    const pr=[...d.querySelectorAll('.row button')].find(x=>/printBill/.test(x.getAttribute('onclick')||''));
+    if(!pr)return p;
+    const bt=document.createElement('button');bt.type='button';bt.className='mkIdRead';bt.textContent='🪪 อ่านบัตร';
+    bt.onclick=()=>{ctx={seller:b.seller||''};start()};
+    pr.insertAdjacentElement('afterend',bt);
+   }catch(e){console.warn('[r42]',e)}
+   return p};
+  }
+
+  // =================== (2) เครื่องพิมพ์ WiFi ===================
+  const WK='mk_wifiprn';
+  const wfGet=()=>{try{return JSON.parse(localStorage.getItem(WK)||'null')}catch(e){return null}};
+  const wfSet=o=>{try{localStorage.setItem(WK,JSON.stringify(o))}catch(e){}};
+  async function post(path,bytes,ms){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);
+   try{const r=await fetch(agent()+path,{method:'POST',body:bytes,headers:{'Content-Type':'application/octet-stream'},signal:c.signal});let j={};try{j=await r.json()}catch(e){}return{ok:r.ok,status:r.status,j}}finally{clearTimeout(t)}}
+  const wfLabel=w=>w&&w.on&&w.ip?'📶 พิมพ์ผ่าน WiFi: '+(w.name?w.name+' · ':'')+w.ip+':'+(w.port||9100):'';
+
+  // ครอบ doPrint เดิม: ถ้าเปิดใช้ WiFi ส่งไปเครื่องพิมพ์ WiFi ถ้าพลาดให้ตกกลับไปวิธีเดิม (ไม่ให้ใบเสร็จหาย)
+  const doPrint0=window.doPrint;
+  if(typeof doPrint0==='function')window.doPrint=async function(rc){
+   const w=wfGet();if(!w||!w.on||!w.ip)return doPrint0.apply(this,arguments);
+   const n=Math.max(1,Math.min(5,+PR.copies||1));
+   try{const bytes=escBytes(await rcCanvas(rc));
+    for(let i=0;i<n;i++){const r=await post('/print?ip='+encodeURIComponent(w.ip)+'&port='+(w.port||9100),bytes,30000);
+     if(!r.ok)throw new Error((r.j&&r.j.error)||('รหัส '+r.status))}}
+   catch(e){toast('พิมพ์ผ่าน WiFi ไม่สำเร็จ: '+(e.name==='AbortError'?'หมดเวลา':e.message)+' — พิมพ์ด้วยวิธีเดิมแทน',9000);return doPrint0.apply(this,arguments)}
+  };
+
+  // เพิ่ม "1 ปุ่ม" ในหน้าต่างตั้งค่าเครื่องพิมพ์เดิม
+  const printDlg0=window.printDlg;
+  if(typeof printDlg0==='function')window.printDlg=function(){
+   const r=printDlg0.apply(this,arguments);
+   try{const ds=document.querySelectorAll('dialog'),d=ds[ds.length-1],row=d&&d.querySelector('.row');
+    if(row&&!row.querySelector('.wfBtn')){
+     const bt=document.createElement('button');bt.type='button';bt.className='wfBtn';bt.textContent='📶 เชื่อมต่อเครื่องพิมพ์ผ่าน WiFi';
+     bt.onclick=()=>wfDlg(()=>{const s=d.querySelector('.wfst');if(s)s.textContent=wfLabel(wfGet())});
+     row.insertBefore(bt,row.querySelector('.ts')||null);
+     const st=document.createElement('div');st.className='m wfst';st.textContent=wfLabel(wfGet());
+     (d.querySelector('#pst')||row).insertAdjacentElement('afterend',st)}}catch(e){console.warn('[r42]',e)}
+   return r};
+
+  function wfDlg(onChange){
+   const d=document.createElement('dialog');d.style.cssText='max-width:560px;width:96%;border-radius:14px;background:var(--c);color:var(--t)';
+   const cur=wfGet()||{};let sel=cur.ip?{ip:cur.ip,port:cur.port||9100,name:cur.name||''}:null;
+   d.innerHTML='<b style="font-size:20px">📶 เชื่อมต่อเครื่องพิมพ์ผ่าน WiFi</b>'
+    +'<div class="m" style="margin:6px 0">คอมเครื่องนี้กับเครื่องพิมพ์ต้องอยู่ WiFi/LAN วงเดียวกัน และต้องเปิดโปรแกรม <b>mk_local_agent.py</b> ค้างไว้ที่คอมเครื่องนี้ · ใช้ได้กับเครื่องพิมพ์ใบเสร็จ ESC/POS ที่รับงานทางพอร์ต 9100</div>'
+    +'<div class="wfs m"></div><div class="row" style="margin:8px 0"><button type="button" class="sc pri">🔍 ค้นหาเครื่องพิมพ์ใน WiFi</button></div><div class="wfl"></div>'
+    +'<div class="g" style="margin-top:8px;grid-template-columns:2fr 1fr"><div><label>หรือใส่ IP เครื่องพิมพ์เอง</label><input class="wfip" placeholder="192.168.1.50" value="'+escH(cur.ip||'')+'"></div><div><label>พอร์ต</label><input class="wfpt" type="number" value="'+(cur.port||9100)+'"></div></div>'
+    +'<div class="row" style="margin-top:10px"><button type="button" class="dn">ปิด</button><button type="button" class="off">⏹ เลิกใช้ WiFi</button><button type="button" class="ts">🧪 ทดสอบพิมพ์</button><button type="button" class="ok pri">✅ ใช้เครื่องนี้</button></div>';
+   document.body.appendChild(d);d.showModal();
+   const q=s=>d.querySelector(s),S=q('.wfs'),L=q('.wfl');
+   const stat=()=>{S.textContent=wfGet()&&wfGet().on?wfLabel(wfGet()):'ตอนนี้: ยังไม่ได้ใช้เครื่องพิมพ์ WiFi';};stat();
+   const close=()=>{d.remove()};
+   q('.dn').onclick=close;d.oncancel=close;
+   function pick(p){sel=p;q('.wfip').value=p.ip;q('.wfpt').value=p.port;L.querySelectorAll('.wfi').forEach(x=>x.classList.toggle('sel',x.dataset.ip===p.ip))}
+   q('.sc').onclick=async()=>{
+    L.innerHTML='<div class="m">⏳ กำลังค้นหาในวง WiFi/LAN… (ประมาณ 5–15 วินาที)</div>';
+    try{const p=await call('/ping',3500);if(!p.ok)throw 0}catch(e){L.innerHTML='<div class="m" style="color:#dc2626">ยังไม่ได้เปิดโปรแกรม mk_local_agent.py ในเครื่องนี้ (เปิดค้างไว้ แล้วกดค้นหาใหม่) — ถ้าเบราว์เซอร์ถามสิทธิ์เข้าถึงอุปกรณ์ในเครือข่ายภายใน ให้กดอนุญาต</div>';return}
+    let r;try{r=await call('/printers/scan',60000)}catch(e){L.innerHTML='<div class="m" style="color:#dc2626">ค้นหาไม่สำเร็จ: '+escH(e.name==='AbortError'?'หมดเวลา':e.message)+'</div>';return}
+    if(!r.ok){L.innerHTML='<div class="m" style="color:#dc2626">'+escH((r.j&&r.j.error)||'โปรแกรมไม่ยอมรับคำขอ (ตรวจค่า --origin)')+'</div>';return}
+    const ps=r.j.printers||[];
+    if(!ps.length){L.innerHTML='<div class="m">ไม่พบเครื่องพิมพ์ที่เปิดพอร์ต 9100 ในวง '+escH((r.j.subnets||[]).map(x=>x+'.x').join(', ')||'?')+'<br>• ตรวจว่าเครื่องพิมพ์เปิดอยู่และต่อ WiFi เดียวกับคอมนี้<br>• เครื่องพิมพ์บางรุ่นเป็นแบบ AirPrint/ไดรเวอร์เท่านั้น (ไม่รับ 9100) ให้ใช้โหมด "ผ่านเบราว์เซอร์"<br>• ลองพิมพ์ใบทดสอบ (self-test) จากตัวเครื่องเพื่อดู IP แล้วใส่เองด้านล่าง</div>';return}
+    L.innerHTML='';
+    for(const p of ps){const el=document.createElement('label');el.className='wfi';el.dataset.ip=p.ip;
+     el.innerHTML='<input type="radio" name="wfr"><div><b>'+escH(p.ip)+'</b> : '+p.port+'<div class="m">'+escH(p.name||p.host||'ไม่ทราบชื่อรุ่น')+(p.ports&&p.ports.length>1?' · พอร์ตอื่นที่เปิด '+escH(p.ports.filter(x=>x!==p.port).join(','))+'':'')+'</div></div>';
+     el.onclick=()=>pick({ip:p.ip,port:p.port,name:p.name||p.host||''});L.appendChild(el);if(sel&&sel.ip===p.ip)el.classList.add('sel')}};
+   async function apply(){
+    const ip=q('.wfip').value.trim(),port=+q('.wfpt').value||9100;
+    if(!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)){toast('ใส่ IP เครื่องพิมพ์ให้ถูกต้อง เช่น 192.168.1.50');return null}
+    let r;try{r=await call('/printers/probe?ip='+encodeURIComponent(ip)+'&port='+port,5000)}catch(e){toast('ติดต่อโปรแกรม mk_local_agent.py ไม่ได้ (เปิดไว้หรือยัง?)',7000);return null}
+    if(!r.ok){toast((r.j&&r.j.error)||'โปรแกรมไม่ยอมรับคำขอ',7000);return null}
+    if(!r.j.open){toast('เครื่องพิมพ์ '+ip+':'+port+' ไม่ตอบ — ตรวจว่าเปิดเครื่อง ต่อ WiFi เดียวกัน และ IP ถูกต้อง',8000);return null}
+    const w={ip,port,name:(sel&&sel.ip===ip&&sel.name)||'',on:true};wfSet(w);stat();onChange&&onChange();return w}
+   q('.ok').onclick=async()=>{const w=await apply();if(w){toast('เชื่อมต่อเครื่องพิมพ์ WiFi แล้ว: '+w.ip);close()}};
+   q('.off').onclick=()=>{const w=wfGet();if(w){w.on=false;wfSet(w)}stat();onChange&&onChange();toast('เลิกใช้เครื่องพิมพ์ WiFi แล้ว (กลับไปใช้วิธีพิมพ์เดิม)')};
+   q('.ts').onclick=async()=>{const w=await apply();if(!w)return;
+    await window.doPrint(rcFromBill({no:'TEST-WIFI',ts:Date.now(),seller:'ทดสอบพิมพ์ WiFi',recorder:(typeof ME!=='undefined'&&ME&&ME.name)||'',scale:(typeof SC!=='undefined'&&SC.id)||'',note:'',lines:[{name:'ทองแดงปอก (ตัวอย่าง)',net:8,price:440,amount:3520,gross:9,tare:1,pct:0}],total:3520}))};
+  }
+ }catch(e){console.warn('[r42]',e)}
+})();
+</script>
+
+
 <script>  
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
