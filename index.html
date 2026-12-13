@@ -3340,6 +3340,35 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
 #idm .acts button.pri{background:#16a34a;color:#fff;border-color:#16a34a;font-weight:700}
 #idm .note{margin-top:10px;font-size:12px;opacity:.65}
 </style>
+<style>
+/* ===== r42 add-on: อ่านบัตรประชาชน + เครื่องพิมพ์ WiFi ===== */
+.wfi{display:flex;gap:10px;align-items:center;padding:9px 10px;border:1px solid #8884;border-radius:10px;margin:6px 0;cursor:pointer}
+.wfi.sel{border-color:#16a34a;background:#16a34a14}
+.wfi input{width:auto;margin:0}
+.wfi b{font-variant-numeric:tabular-nums}
+#idm{border:0;padding:0;background:transparent;max-width:100vw;max-height:100vh;width:100%;height:100%;font-family:inherit;color:inherit}
+#idm[open]{display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box}
+#idm::backdrop{background:#000a}
+#idm .box{background:var(--c,#fff);color:var(--t,#1d2733);width:min(560px,100%);max-height:92vh;overflow:auto;border-radius:16px;padding:18px;box-shadow:0 20px 60px #0008}
+#idm h3{margin:0 0 10px;font-size:18px}
+#idm .st{padding:18px 8px;text-align:center;line-height:1.6}
+#idm .st .big{font-size:42px}
+#idm .st small{display:block;opacity:.7;margin-top:6px}
+#idm .card{display:flex;gap:14px;flex-wrap:wrap}
+#idm .ph{width:120px;height:150px;border-radius:10px;background:#8883;object-fit:cover;flex:none;display:flex;align-items:center;justify-content:center;font-size:40px}
+#idm .kv{flex:1;min-width:200px;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:15px;align-content:start}
+#idm .kv span{opacity:.65;white-space:nowrap}
+#idm .kv b{word-break:break-word}
+#idm .cid{font-size:22px;font-variant-numeric:tabular-nums;letter-spacing:.5px}
+#idm .flag{margin-top:10px;padding:8px 10px;border-radius:8px;font-size:14px}
+#idm .flag.warn{background:#fff4d6;color:#8a5a00}#idm .flag.bad{background:#fde8e8;color:#991b1b}#idm .flag.ok{background:#e8f7ee;color:#166534}
+#idm .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+#idm .acts button{padding:9px 14px;border-radius:9px;border:1px solid #8885;background:transparent;color:inherit;font-size:15px;cursor:pointer}
+#idm .acts button[disabled]{opacity:.45;cursor:not-allowed}
+#idm .acts button.pri{background:#16a34a;color:#fff;border-color:#16a34a;font-weight:700}
+#idm .mkchip{display:inline-block;background:#dbeafe;color:#1e3a8a;border-radius:999px;padding:2px 10px;margin:2px 4px 2px 0;font-size:13px}
+#idm .note{margin-top:10px;font-size:12px;opacity:.65}
+</style>
 <script>
 // ===== r42 add-on: (1) อ่านบัตรประชาชนในหน้าต่างตรวจ/จ่ายบิล (2) เครื่องพิมพ์ใบเสร็จผ่าน WiFi — ผ่านโปรแกรมช่วยในเครื่องหน้าร้าน mk_local_agent.py =====
 // วางต่อท้ายสคริปต์สุดท้ายก่อน <script> ของ serviceWorker | ไม่แก้โค้ดเดิม (ลบ <style>+<script> ก้อนนี้ = กลับเป็นเหมือนเดิม)
@@ -3420,10 +3449,32 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
    try{r=await call('/read?photo=1',45000)}catch(e){if(me!==run)return;return state('⚠️','อ่านบัตรไม่สำเร็จ',escH(e&&e.name=='AbortError'?'หมดเวลา':String(e)),'<button class="pri" data-a="retry">อ่านใหม่</button>')}
    if(me!==run)return;
    if(!r.ok)return state('⚠️','อ่านบัตรไม่สำเร็จ',escH((r.j&&r.j.error)||('รหัส '+r.status)),'<button class="pri" data-a="retry">อ่านใหม่</button>');
-   ctx.card=r.j;
+   ctx.card=r.j;ctx.match=null;ctx.lastChoice=null;
    if(ctx.stored){   // หน้าตรวจบิลที่ผูกบัตรไว้แล้ว -> เทียบเลขบัตร
     render(r.j,{cmp:String(r.j.cid)===String(ctx.stored.cid)?'ok':'bad'})}
-   else render(r.j,{})}
+   else{
+    // เช็คว่าเป็นคนที่มีในระบบแล้วไหม (เลขบัตรซ้ำ / ชื่อ-สกุลซ้ำ / เลขบัตรติดอยู่ในชื่อเดิม) ถ้าใช่ ให้เลือก "ตกลง(ใช่)" หรือ "ไม่ใช่"
+    state('🔎','กำลังตรวจสอบว่ามีข้อมูลคนนี้ในระบบแล้วหรือไม่…','');
+    let mt=null;try{mt=await rpc('find_seller_match',{p:{cid:r.j.cid,first_th:r.j.first_th,middle_th:r.j.middle_th,last_th:r.j.last_th}})}catch(e){if(!e.nomig)console.warn('[r42] match:',e)}
+    if(me!==run)return;
+    if(mt){ctx.match=mt;renderMatch(r.j,mt)}else render(r.j,{})}}
+
+  // พบข้อมูลซ้ำ: ให้เลือก ใช่ (ใช้ข้อมูลเดิม+ทะเบียนเดิม) / ไม่ใช่ (บันทึกใหม่)
+  function renderMatch(c,mt){
+   const nm=sellerName(c),bad=c.cid_valid===false;
+   const why={cid:'เลขบัตรนี้เคยบันทึกไว้ในระบบแล้ว',embedded:'ลูกค้าเดิมมีเลขบัตรนี้พิมพ์ติดอยู่ในชื่อ',name:'ชื่อ-นามสกุลตรงกับลูกค้าเดิม'}[mt.kind]||'พบข้อมูลที่ใกล้เคียง';
+   let extra='';
+   if(mt.kind==='name')extra=mt.has_card?(mt.other_last4?'<div class="flag warn">⚠ ลูกค้าเดิมเคยบันทึกบัตรไว้ <b>เลขไม่ตรงกับบัตรนี้</b> (เลขเดิมลงท้าย '+escH(mt.other_last4)+') — อาจเป็นคนละคนที่ชื่อเหมือนกัน</div>':''):'<div class="flag ok" style="background:#eef2f7;color:inherit">ลูกค้าเดิมยังไม่เคยบันทึกบัตร</div>';
+   const pl=(mt.plates||[]).map(x=>'<span class="mkchip">'+escH(x)+'</span>').join('')||'<span style="opacity:.6">ยังไม่มีทะเบียน</span>';
+   const ph=c.photo_b64?'<img class="ph" alt="" style="width:70px;height:88px" src="data:image/jpeg;base64,'+c.photo_b64+'">':'<div class="ph" style="width:70px;height:88px;font-size:28px">👤</div>';
+   show('<h3>🪪 มีข้อมูลคนนี้ในระบบแล้ว</h3>'
+    +'<div class="card">'+ph+'<div class="kv"><span>บัตรที่เสียบ</span><b>'+escH(nm)+'</b><span>เลขบัตร</span><b class="cid" style="font-size:17px">'+escH(cidFmt(c.cid))+'</b></div></div>'
+    +'<div class="flag warn" style="margin-top:10px"><b>'+escH(why)+'</b><br>ในระบบมีลูกค้า: <b>'+escH(mt.customer_name)+'</b><div style="margin-top:6px">ทะเบียนเดิม: '+pl+'</div></div>'
+    +extra
+    +'<div class="acts"><button class="pri" data-a="same"'+(bad?' disabled':'')+'>✅ ตกลง — ใช่คนเดียวกัน ใช้ข้อมูลเดิม/ทะเบียนเดิม</button>'
+    +'<button data-a="new"'+(bad?' disabled':'')+'>❌ ไม่ใช่ — '+(mt.kind==='cid'?'บันทึกทับด้วยข้อมูลบัตรนี้':'บันทึกเป็นลูกค้าใหม่')+'</button>'
+    +'<button data-a="retry">🔄 อ่านใหม่</button><button data-a="close">ปิด</button></div>'
+    +'<div class="note">ใช่ = ใช้ชื่อและทะเบียนของลูกค้าเดิม'+(mt.kind==='cid'?' (ข้อมูลบัตรเดิมไม่ถูกทับ)':' และผูกบัตรนี้เข้ากับลูกค้าเดิม')+' · ไม่ใช่ = '+(mt.kind==='cid'?'ปรับข้อมูลในระบบให้ตรงกับบัตรที่เสียบตอนนี้':'สร้างลูกค้าใหม่ (ถ้าชื่อซ้ำ จะต่อท้ายเลข 4 ตัวท้ายบัตร)')+'</div>')}
 
   // แสดงข้อมูลบัตร (c = ข้อมูลที่อ่านได้ หรือที่เก็บไว้) | o.stored=true คือข้อมูลที่เก็บไว้ ไม่ใช่บัตรที่เสียบ
   function render(c,o){
@@ -3465,15 +3516,21 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
 
   function setSeller(name){const s=$('seller');if(s){s.value=name;s.dispatchEvent(new Event('input',{bubbles:true}))}const k=$('tks');if(k)k.value=name}
 
-  async function confirmCard(){
-   if(busy||!ctx.card)return;busy=true;const c=ctx.card,me=run;
+  async function confirmCard(choice){
+   if(busy||!ctx.card)return;busy=true;const c=ctx.card,me=run,mt=ctx.match;
+   if(choice==='ok'&&ctx.lastChoice)choice=ctx.lastChoice;ctx.lastChoice=choice;
+   const resolve=!mt?'auto':choice==='new'?'new':(mt.kind==='cid'?'keep':'same');
    state('💾','กำลังบันทึก…','');
    try{
-    const r=await rpc('save_seller_id',{p:c});
+    const r=await rpc('save_seller_id',{p:Object.assign({},c,{resolve,customer_id:mt?mt.customer_id:null})});
     if(ctx.mode==='weigh'){
      setSeller(r.customer_name);pending={seller_id:r.seller_id,name:r.customer_name,cid:c.cid};chip();
-     toast('✓ ยืนยันผู้ขาย: '+r.customer_name+(r.conflict?' (มีลูกค้าชื่อเดียวกันแต่คนละเลขบัตร จึงต่อท้ายเลข 4 ตัวท้ายบัตร)':r.existed?' (เคยบันทึกบัตรนี้แล้ว — อัปเดตข้อมูล)':r.linked_existing?' (ตรงกับลูกค้าเดิมในประวัติ)':''),r.conflict?9000:4000);
-     close();setTimeout(()=>{const p=$('plate');if(p&&!p.value)p.focus()},60)}
+     toast('✓ ยืนยันผู้ขาย: '+r.customer_name+(r.conflict?' (บันทึกเป็นคนใหม่ — ชื่อซ้ำจึงต่อท้ายเลข 4 ตัวท้ายบัตร)':r.kept?' (ใช้ข้อมูลเดิม)':r.linked_existing?' (ใช้ข้อมูลลูกค้าเดิม'+(mt&&mt.plates&&mt.plates.length?' · ทะเบียนเดิม '+mt.plates.length+' คัน':'')+')':r.existed?' (เคยบันทึกบัตรนี้แล้ว — อัปเดตข้อมูล)':''),r.conflict?9000:4500);
+     close();
+     setTimeout(()=>{const p=$('plate');if(!p)return;
+      // ใช่คนเดิม + มีทะเบียนเดียว -> ใส่ทะเบียนเดิมให้เลย (หลายทะเบียน: ให้พนักงานเลือกเอง)
+      if(mt&&resolve!=='new'&&!p.value&&(mt.plates||[]).length===1&&typeof setPlate==='function'){setPlate(mt.plates[0]);toast('ใช้ทะเบียนเดิม: '+mt.plates[0])}
+      else if(!p.value)p.focus()},60)}
     else{
      await rpc('link_bill_seller',{p_bill:ctx.billId,p_seller:r.seller_id,p_method:'card_review'});
      cidBy[ctx.billId]=c.cid;toast('✓ บันทึกบัตรและผูกกับบิลนี้แล้ว');close()}
@@ -3485,7 +3542,7 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
   function close(){run++;if(M.open)M.close();BX.innerHTML='';ctx.card=null}
   M.addEventListener('close',()=>{run++;BX.innerHTML='';ctx.card=null});   // Esc ก็ล้างข้อมูลออกจากหน้าจอ
   BX.addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(!b||b.disabled)return;const a=b.dataset.a;
-   if(a==='close')close();else if(a==='retry')readFlow();else if(a==='ok')confirmCard();else if(a==='reopen')openReview(ctx.billId,ctx.seller)});
+   if(a==='close')close();else if(a==='retry')readFlow();else if(a==='ok')confirmCard('ok');else if(a==='same')confirmCard('same');else if(a==='new')confirmCard('new');else if(a==='reopen')openReview(ctx.billId,ctx.seller)});
   M.addEventListener('click',e=>{if(e.target===M)close()});
 
   // ---- ปุ่ม 🪪 ในหน้าต่างตรวจ/จ่ายบิล ----
@@ -3659,6 +3716,140 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
     await window.doPrint(rcFromBill({no:'TEST-WIFI',ts:Date.now(),seller:'ทดสอบพิมพ์ WiFi',recorder:(typeof ME!=='undefined'&&ME&&ME.name)||'',scale:(typeof SC!=='undefined'&&SC.id)||'',note:'',lines:[{name:'ทองแดงปอก (ตัวอย่าง)',net:8,price:440,amount:3520,gross:9,tare:1,pct:0}],total:3520}))};
   }
  }catch(e){console.warn('[r42]',e)}
+})();
+</script>
+
+ <style>
+/* ===== r43 add-on: ข้อมูลลูกค้า (เลขบัตร/ชื่อ/ที่อยู่) ในหน้า "ประวัติลูกค้า" ===== */
+.r43tag{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;background:#fff4d6;color:#8a5a00;font-size:12px;font-weight:600}
+#r43d{border:0;padding:0;border-radius:16px;max-width:620px;width:96%;background:var(--c,#fff);color:var(--t,#1d2733);box-shadow:0 20px 60px #0008}
+#r43d::backdrop{background:#000a}
+#r43d .bx{padding:18px;max-height:90vh;overflow:auto}
+#r43d h3{margin:0 0 4px;font-size:19px}
+#r43d .sec{display:grid;grid-template-columns:96px 1fr;gap:6px 10px;align-items:start;margin:12px 0}
+#r43d .sec>label{opacity:.65;font-size:14px;padding-top:9px;margin:0}
+#r43d input,#r43d textarea{width:100%;box-sizing:border-box}
+#r43d .cidin{font-size:20px;letter-spacing:.5px;font-variant-numeric:tabular-nums}
+#r43d .chip{display:inline-block;background:#dbeafe;color:#1e3a8a;border-radius:999px;padding:3px 11px;margin:3px 5px 3px 0;font-size:14px}
+#r43d .hint{font-size:12px;opacity:.7;margin-top:3px}
+#r43d .bn{padding:8px 10px;border-radius:8px;background:#fff4d6;color:#8a5a00;font-size:13px;margin:8px 0}
+#r43d .more{display:grid;grid-template-columns:110px 1fr;gap:6px 10px;margin-top:8px}
+#r43d .more label{opacity:.65;font-size:13px;padding-top:9px;margin:0}
+#r43d .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+#r43d .acts button{padding:9px 16px;border-radius:9px;border:1px solid #8885;background:transparent;color:inherit;font-size:15px;cursor:pointer}
+#r43d .acts button.pri{background:#16a34a;color:#fff;border-color:#16a34a;font-weight:700}
+#r43d .ph43{width:64px;height:80px;border-radius:8px;object-fit:cover;float:right;margin:0 0 6px 10px;background:#8883}
+#r43d table{width:100%;border-collapse:collapse;font-size:13px}#r43d td,#r43d th{padding:4px 6px;border-bottom:1px dashed #8883;text-align:left;vertical-align:top}
+@media(max-width:520px){#r43d .sec,#r43d .more{grid-template-columns:1fr}#r43d .sec>label,#r43d .more label{padding-top:0}}
+</style>
+<script>
+// ===== r43 add-on: ปุ่ม "🪪 ข้อมูล" ในหน้า ประวัติลูกค้า → บล็อกข้อมูลลูกค้า เรียง ทะเบียนรถ / เลขบัตร / ชื่อ / ที่อยู่ (แก้ไขได้) =====
+// - ชื่อลูกค้าที่มีเลข 13 หลักติดอยู่ (เช่น "ด.ช.ปณิธาน มีมา 1209000649346") → เปิดบล็อกแล้วย้ายเลขไปช่องเลขบัตรให้เอง (กดบันทึกเพื่อยืนยัน) + ปุ่มแอดมิน "ย้ายทั้งหมด"
+// - ต้องรัน seller_ids_migration.sql (เวอร์ชัน 2) ก่อน | เห็น/แก้ได้เฉพาะผู้จ่ายเงิน/แอดมิน | วางต่อท้าย r42 (ก่อน <script> ของ serviceWorker) | ลบก้อนนี้ = กลับเป็นเหมือนเดิม
+(function(){
+ if(window.__mk43)return;window.__mk43=1;
+ const escH=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ const canSee=()=>(typeof adm!=='undefined'&&adm)||(typeof cash!=='undefined'&&cash);
+ const NUM=/(?:\d[\s-]?){12}\d/;
+ const digits=s=>String(s||'').replace(/\D/g,'');
+ const cidFmt=c=>{c=digits(c).slice(0,13);const g=[1,4,5,2,1];let o=[],i=0;for(const n of g){if(c.length>i)o.push(c.slice(i,i+n));i+=n}return o.join('-')};
+ const cidOk=c=>{c=digits(c);if(c.length!==13)return false;let s=0;for(let i=0;i<12;i++)s+=(+c[i])*(13-i);return (11-s%11)%10===+c[12]};
+ const stripNum=n=>String(n||'').replace(NUM,' ').replace(/\s+/g,' ').trim();
+ async function rpc(fn,args){const r=await sb.rpc(fn,args);
+  if(r.error){const m=String(r.error.message||'');
+   if(r.error.code==='PGRST202'||r.error.code==='42883'||/could not find the function|schema cache/i.test(m)){const e=new Error('NOMIG');e.nomig=true;throw e}
+   throw new Error(m)}return r.data}
+ const NOMIG='ฐานข้อมูลยังไม่ได้อัปเกรด — รันไฟล์ seller_ids_migration.sql (เวอร์ชันใหม่) ใน Supabase > SQL Editor ก่อน (ครั้งเดียว)';
+ const MON=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+ const fmtD=s=>{s=String(s||'');if(!/^\d{8}$/.test(s))return s;if(s.startsWith('9999'))return 'ตลอดชีวิต';const m=+s.slice(4,6),d=+s.slice(6,8);return (d?d+' ':'')+(m?MON[m-1]+' ':'')+s.slice(0,4)};
+
+ let D=null;
+ function dlg(){if(!D){D=document.createElement('dialog');D.id='r43d';document.body.appendChild(D);
+  D.addEventListener('click',e=>{if(e.target===D)closeD()});D.addEventListener('close',()=>{D.innerHTML=''})}return D}
+ function closeD(){if(D&&D.open)D.close();if(D)D.innerHTML=''}
+ function reloadList(){try{const q=(document.getElementById('cuq')||{}).value||'';if(typeof window.rCust==='function'){window.rCust();if(q){const i=document.getElementById('cuq');if(i){i.value=q;i.dispatchEvent(new Event('input'))}}}}catch(e){}}
+
+ // ---------- บล็อกข้อมูลลูกค้า ----------
+ async function openInfo(id,fallbackName){
+  const d=dlg();d.innerHTML='<div class="bx"><h3>🪪 ข้อมูลลูกค้า</h3><div class="m" style="padding:18px 0">⏳ กำลังโหลด…</div></div>';if(!d.open)d.showModal();
+  let r;try{r=await rpc('get_customer_info',{p_customer:id})}catch(e){d.innerHTML='<div class="bx"><h3>🪪 ข้อมูลลูกค้า</h3><div class="bn">'+escH(e.nomig?NOMIG:e.message)+'</div><div class="acts"><button data-x>ปิด</button></div></div>';d.querySelector('[data-x]').onclick=closeD;return}
+  const inf=r.info||{};let name=r.name||fallbackName||'',cid=inf.cid||'',moved=false;
+  if(!cid&&NUM.test(name)){cid=digits(name.match(NUM)[0]);const cl=stripNum(name);if(cl){name=cl}moved=true}   // ย้ายเลขที่ติดในชื่อ → ช่องเลขบัตร
+  const pl=(r.plates||[]).map(p=>'<span class="chip">'+escH(p)+'</span>').join('')||'<span class="m">ยังไม่มีทะเบียน</span>';
+  const ph=inf.photo_b64?'<img class="ph43" alt="" src="data:image/jpeg;base64,'+inf.photo_b64+'">':'';
+  const F=(k,l,ph2)=>'<label>'+l+'</label><input data-k="'+k+'" value="'+escH(inf[k]||'')+'" placeholder="'+(ph2||'')+'">';
+  d.innerHTML='<div class="bx">'+ph+'<h3>🪪 ข้อมูลลูกค้า</h3><div class="m">'+(inf.source==='card'?'ข้อมูลจากการอ่านบัตร'+(inf.read_at?' · ล่าสุด '+escH(new Date(inf.read_at).toLocaleString('th-TH',{dateStyle:'medium',timeStyle:'short'})):''):inf.id?'บันทึกด้วยมือ':'ยังไม่มีข้อมูลบัตร — กรอกเองได้ หรือเสียบบัตรอ่านที่หน้าชั่ง')+'</div>'
+   +(moved?'<div class="bn">ย้ายเลข <b>'+escH(cidFmt(cid))+'</b> จากชื่อ มาไว้ช่องเลขบัตรให้แล้ว — ตรวจแล้วกด "💾 บันทึก" เพื่อยืนยัน</div>':'')
+   +'<div class="sec"><label>ทะเบียนรถ</label><div>'+pl+'<div class="hint">เพิ่ม/ลบทะเบียนได้ที่การ์ดลูกค้าในหน้าประวัติลูกค้า</div></div>'
+   +'<label>เลขบัตร ปชช.</label><div><input class="cidin" data-k="cid" inputmode="numeric" maxlength="17" value="'+escH(cidFmt(cid))+'" placeholder="x-xxxx-xxxxx-xx-x"><div class="hint" id="r43cv"></div></div>'
+   +'<label>ชื่อ</label><div><input data-k="name" value="'+escH(name)+'"><div class="hint">ชื่อนี้คือชื่อที่ขึ้นในบิล/ตอนพิมพ์ทะเบียน'+(inf.name_th?' · ชื่อตามบัตร: <b>'+escH(inf.name_th)+'</b>':'')+'</div></div>'
+   +'<label>ที่อยู่</label><textarea data-k="address" rows="3" placeholder="ที่อยู่ตามบัตร">'+escH(inf.address||'')+'</textarea></div>'
+   +'<details'+(inf.source==='card'?' open':'')+'><summary style="cursor:pointer;font-size:14px;opacity:.8">รายละเอียดอื่นจากบัตร (แก้ไขได้)</summary><div class="more">'
+   +F('prefix_th','คำนำหน้า','นาย')+F('first_th','ชื่อ')+F('middle_th','ชื่อกลาง')+F('last_th','นามสกุล')+F('name_en','ชื่อ (อังกฤษ)')
+   +F('dob','วันเกิด พ.ศ.','25300115')+F('gender','เพศ','ชาย/หญิง')+F('issuer','ออกโดย')+F('issue_date','วันออกบัตร','25650101')+F('expiry','วันหมดอายุ','25730114')
+   +'</div><div class="hint">วันที่ใส่เป็น ปปปปดดวว (พ.ศ.) เช่น 25300115 · ตลอดชีวิต = 99999999</div></details>'
+   +'<div class="acts"><button class="pri" data-s>💾 บันทึก</button><button data-x>ปิด</button></div></div>';
+  const q=s=>d.querySelector(s),ci=q('[data-k=cid]'),cv=q('#r43cv');
+  const chk=()=>{const x=digits(ci.value);cv.innerHTML=!x?'':x.length<13?'<span style="color:#d97706">กรอกแล้ว '+x.length+'/13 หลัก</span>':cidOk(x)?'<span style="color:#16a34a">✓ เลขบัตรผ่านการตรวจหลักสุดท้าย</span>':'<span style="color:#dc2626">⚠ เลขบัตรไม่ผ่านการตรวจหลักสุดท้าย (ตรวจว่าพิมพ์ถูกไหม)</span>'};
+  ci.oninput=()=>{const p=ci.selectionStart,b=ci.value.length;ci.value=cidFmt(ci.value);chk()};chk();
+  q('[data-x]').onclick=closeD;
+  q('[data-s]').onclick=async()=>{
+   const p={};d.querySelectorAll('[data-k]').forEach(el=>{const k=el.dataset.k;let v=el.value.trim();if(k==='cid')v=digits(v);p[k]=v});
+   if(!p.name)return toast('ชื่อว่างไม่ได้');
+   if(p.cid&&p.cid.length!==13)return toast('เลขบัตรต้องมี 13 หลัก (หรือเว้นว่าง)');
+   if(p.cid&&!cidOk(p.cid)&&!confirm('เลขบัตรนี้ไม่ผ่านการตรวจหลักสุดท้าย อาจพิมพ์ผิด\nบันทึกต่อไหม?'))return;
+   for(const k of Object.keys(p))if(k!=='name'&&k!=='cid'&&p[k]==='')p[k]=null;
+   if(p.cid==='')p.cid=null;
+   const b=q('[data-s]');b.disabled=true;b.textContent='กำลังบันทึก…';
+   try{await rpc('save_customer_info',{p_customer:id,p});toast('✓ บันทึกข้อมูลลูกค้าแล้ว');closeD();reloadList()}
+   catch(e){b.disabled=false;b.textContent='💾 บันทึก';toast(e.nomig?NOMIG:'บันทึกไม่ได้: '+e.message,9000)}};
+ }
+
+ // ---------- แอดมิน: ย้ายเลขที่ติดในชื่อทั้งหมด ----------
+ async function bulk(){
+  const d=dlg();d.innerHTML='<div class="bx"><h3>🪪 ย้ายเลขบัตรที่ติดในชื่อ → ช่องเลขบัตร</h3><div class="m" style="padding:14px 0">⏳ กำลังตรวจรายชื่อ…</div></div>';if(!d.open)d.showModal();
+  let L;try{L=await rpc('migrate_ids_from_names',{p_apply:false})}catch(e){d.innerHTML='<div class="bx"><h3>🪪 ย้ายเลขบัตรที่ติดในชื่อ</h3><div class="bn">'+escH(e.nomig?NOMIG:e.message)+'</div><div class="acts"><button data-x>ปิด</button></div></div>';d.querySelector('[data-x]').onclick=closeD;return}
+  const ok=L.filter(x=>x.status==='ok'),sk=L.filter(x=>x.status!=='ok');
+  const why={skip_dup_cid:'เลขนี้มีอยู่กับลูกค้าอื่นแล้ว',skip_empty:'ตัดเลขแล้วไม่เหลือชื่อ',skip_name_exists:'ชื่อซ้ำ',skip_bad:'เลขไม่ถูกต้อง'};
+  d.innerHTML='<div class="bx"><h3>🪪 ย้ายเลขบัตรที่ติดในชื่อ → ช่องเลขบัตร</h3>'
+   +'<div class="m">พบลูกค้าที่มีเลข 13 หลักในชื่อ <b>'+L.length+'</b> ราย · ย้ายได้ <b>'+ok.length+'</b> · ข้าม <b>'+sk.length+'</b></div>'
+   +(ok.length?'<div style="max-height:46vh;overflow:auto;margin-top:8px"><table><tr><th>ชื่อเดิม</th><th>ชื่อใหม่</th><th>เลขบัตร</th></tr>'+ok.slice(0,200).map(x=>'<tr><td>'+escH(x.name)+'</td><td><b>'+escH(x.new_name)+'</b></td><td>'+escH(cidFmt(x.cid))+'</td></tr>').join('')+'</table>'+(ok.length>200?'<div class="hint">แสดง 200 รายแรก</div>':'')+'</div>':'')
+   +(sk.length?'<details style="margin-top:8px"><summary style="cursor:pointer">รายการที่ข้าม ('+sk.length+') — ไปแก้เองทีละคนได้</summary><table>'+sk.slice(0,100).map(x=>'<tr><td>'+escH(x.name)+'</td><td>'+escH(why[x.status]||x.status)+'</td></tr>').join('')+'</table></details>':'')
+   +'<div class="m" style="margin-top:8px">ชื่อลูกค้าจะเปลี่ยนเป็นชื่อใหม่ (เฉพาะชื่อในประวัติลูกค้า บิลเก่าไม่เปลี่ยน) ถ้าชื่อใหม่ซ้ำกับคนอื่นจะต่อท้ายเลข 4 ตัวท้ายบัตร</div>'
+   +'<div class="acts">'+(ok.length?'<button class="pri" data-go>✅ ทำจริง '+ok.length+' รายการ</button>':'')+'<button data-x>ปิด</button></div></div>';
+  d.querySelector('[data-x]').onclick=closeD;
+  const go=d.querySelector('[data-go]');
+  if(go)go.onclick=async()=>{go.disabled=true;go.textContent='กำลังย้าย…';
+   try{const R=await rpc('migrate_ids_from_names',{p_apply:true});toast('✓ ย้ายเลขบัตรแล้ว '+R.filter(x=>x.status==='ok').length+' ราย',7000);closeD();reloadList()}
+   catch(e){go.disabled=false;go.textContent='ลองใหม่';toast('ไม่สำเร็จ: '+e.message,9000)}};
+ }
+
+ // ---------- แทรกปุ่มในหน้า "ประวัติลูกค้า" ----------
+ let mo=null;
+ function decorate(){
+  const box=document.getElementById('cuL');if(!box||!canSee())return;
+  if(mo)mo.disconnect();
+  box.querySelectorAll('.cu-row').forEach(row=>{
+   const act=row.querySelector('.cu-act');if(!act||act.querySelector('.r43b'))return;
+   const any=act.querySelector('[data-c]');if(!any)return;
+   const id=any.dataset.c,nameEl=row.querySelector('b'),nm=nameEl?nameEl.textContent:'';
+   const bt=document.createElement('button');bt.type='button';bt.className='r43b';bt.dataset.r43=id;bt.dataset.nm=nm;bt.textContent='🪪 ข้อมูล';bt.title='ข้อมูลลูกค้า (เลขบัตร/ที่อยู่)';
+   act.insertBefore(bt,act.firstChild);
+   if(NUM.test(nm)&&nameEl)nameEl.insertAdjacentHTML('afterend','<span class="r43tag">⚠ มีเลขบัตรในชื่อ</span>')});
+  if(mo&&box)mo.observe(box,{childList:true})}
+ function setup(){
+  const el=document.getElementById('cust');if(!el||!canSee())return;
+  const box=document.getElementById('cuL');if(!box)return;
+  if(!document.getElementById('r43bulk')&&typeof adm!=='undefined'&&adm){
+   const card=box.closest('.card'),first=el.querySelector('.card');
+   if(first)first.insertAdjacentHTML('beforeend','<div class="row" style="margin-top:8px"><button type="button" id="r43bulk">🪪 ย้ายเลขบัตรที่ติดอยู่ในชื่อ → ช่องเลขบัตร (ทั้งหมด)</button></div>')}
+  const bk=document.getElementById('r43bulk');if(bk&&!bk.dataset.on){bk.dataset.on=1;bk.onclick=bulk}
+  if(!box.dataset.r43){box.dataset.r43=1;
+   box.addEventListener('click',e=>{const b=e.target.closest('.r43b');if(!b)return;e.stopPropagation();openInfo(b.dataset.r43,b.dataset.nm)},true);
+   mo=new MutationObserver(()=>decorate());}
+  decorate()}
+ const rc0=window.rCust;
+ if(typeof rc0==='function')window.rCust=function(){const r=rc0.apply(this,arguments);try{setup()}catch(e){console.warn('[r43]',e)}return r};
 })();
 </script>
 
