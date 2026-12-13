@@ -3312,7 +3312,7 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
 </script>
 
 
- <style>
+<style>
 /* ===== r42 add-on: อ่านบัตรประชาชน + เครื่องพิมพ์ WiFi ===== */
 .wfi{display:flex;gap:10px;align-items:center;padding:9px 10px;border:1px solid #8884;border-radius:10px;margin:6px 0;cursor:pointer}
 .wfi.sel{border-color:#16a34a;background:#16a34a14}
@@ -3333,16 +3333,18 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
 #idm .kv b{word-break:break-word}
 #idm .cid{font-size:22px;font-variant-numeric:tabular-nums;letter-spacing:.5px}
 #idm .flag{margin-top:10px;padding:8px 10px;border-radius:8px;font-size:14px}
-#idm .flag.bad{background:#fde8e8;color:#991b1b}#idm .flag.ok{background:#e8f7ee;color:#166534}
+#idm .flag.warn{background:#fff4d6;color:#8a5a00}#idm .flag.bad{background:#fde8e8;color:#991b1b}#idm .flag.ok{background:#e8f7ee;color:#166534}
 #idm .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
 #idm .acts button{padding:9px 14px;border-radius:9px;border:1px solid #8885;background:transparent;color:inherit;font-size:15px;cursor:pointer}
+#idm .acts button[disabled]{opacity:.45;cursor:not-allowed}
 #idm .acts button.pri{background:#16a34a;color:#fff;border-color:#16a34a;font-weight:700}
 #idm .note{margin-top:10px;font-size:12px;opacity:.65}
 </style>
 <script>
 // ===== r42 add-on: (1) อ่านบัตรประชาชนในหน้าต่างตรวจ/จ่ายบิล (2) เครื่องพิมพ์ใบเสร็จผ่าน WiFi — ผ่านโปรแกรมช่วยในเครื่องหน้าร้าน mk_local_agent.py =====
 // วางต่อท้ายสคริปต์สุดท้ายก่อน <script> ของ serviceWorker | ไม่แก้โค้ดเดิม (ลบ <style>+<script> ก้อนนี้ = กลับเป็นเหมือนเดิม)
-// (1) ปุ่ม "🪪 อ่านบัตร" อยู่ข้างปุ่ม 🖨 ใบเสร็จ ในหน้าต่างตรวจ/จ่ายบิล; อ่านแล้ว "แสดงบนจอเท่านั้น" ไม่บันทึกลงฐาน/เครื่อง
+// (1) ตรวจสอบผู้ขายด้วยบัตร: เสียบบัตรที่หน้าชั่ง -> เด้ง "ตรวจสอบข้อมูลผู้ขาย" -> ยืนยัน = บันทึกข้อมูลบัตรทั้งหมดเป็นประวัติลูกค้า + ใส่ชื่อในช่อง ชื่อผู้ขาย; ปุ่ม 🪪 ในหน้าตรวจ/จ่ายบิล = ตรวจ/อ่านแล้วบันทึกภายหลังได้
+//     ต้องรัน seller_ids_migration.sql ในฐานข้อมูลก่อน (ครั้งเดียว)
 // (2) เพิ่มปุ่ม "📶 เชื่อมต่อเครื่องพิมพ์ผ่าน WiFi" ในหน้าต่าง 🖨 เครื่องพิมพ์; ถ้าเปิดใช้ ทุกการพิมพ์ใบเสร็จจะส่งเป็น ESC/POS ไปพอร์ต 9100 ของเครื่องพิมพ์ (ล้มเหลว = พิมพ์ผ่านเบราว์เซอร์แทน)
 (function(){
  if(window.__mk42)return;window.__mk42=1;
@@ -3351,11 +3353,18 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
  async function call(path,ms){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);
   try{const r=await fetch(agent()+path,{signal:c.signal,cache:'no-store'});let j={};try{j=await r.json()}catch(e){}return{ok:r.ok,status:r.status,j}}finally{clearTimeout(t)}}
  const escH=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ async function agentCheck(){   // -> 'ok' | 'down' (ไม่ได้เปิด/ถูกบล็อกสิทธิ์) | 'denied' (เปิดอยู่แต่ origin ไม่ตรง)
+  let p;try{p=await call('/ping',3500)}catch(e){return'down'}
+  return p.ok?'ok':'denied'}
+ const cmdHint=()=>{const o=location.origin;return 'python mk_local_agent.py --origin '+((!o||o==='null'||o.startsWith('file:'))?'null':o)};
+ const downHtml=()=>'เปิดโปรแกรม <b>mk_local_agent.py</b> ค้างไว้ที่เครื่องนี้ (พิมพ์ในหน้าต่าง cmd: <b>'+escH(cmdHint())+'</b>) แล้วกด "ลองใหม่"<br>ถ้าเปิดอยู่แล้วแต่ยังขึ้นข้อความนี้ ให้ตรวจสิทธิ์ของเว็บใน Chrome: ไอคอนแม่กุญแจข้างช่อง address bar > การตั้งค่าเว็บไซต์ > อนุญาต "อุปกรณ์ในเครือข่ายภายใน"';
+ const deniedHtml=()=>'โปรแกรมเปิดอยู่ แต่ไม่ยอมรับคำขอจากเว็บนี้ เพราะค่า <b>--origin</b> ไม่ตรงกับที่อยู่เว็บ<br>ปิดโปรแกรมเดิม (กด Ctrl+C) แล้วเปิดใหม่ด้วยคำสั่ง: <b>'+escH(cmdHint())+'</b>';
  try{
   if(!document.getElementById('idm')){
   document.body.insertAdjacentHTML('beforeend','<dialog id="idm"><div class="box" id="idbox"></div></dialog>');
   const M=document.getElementById('idm'),BX=document.getElementById('idbox');
-  let run=0,ctx={};   // run = รหัสรอบการอ่าน (ปิด/อ่านใหม่แล้วรอบเก่าหยุด); ctx = บิลที่กำลังตรวจ
+  // mode: 'weigh' = เสียบบัตรตอนชั่ง→ยืนยัน→ลงชื่อผู้ขาย | 'review' = ปุ่ม 🪪 ในหน้าตรวจบิล (อ่านแล้วบันทึก+ผูกกับบิล) | ตรวจบิลที่ผูกไว้แล้ว = แสดงข้อมูลที่เก็บ/เทียบบัตร
+  let run=0,ctx={mode:'weigh'},pending=null,busy=false;   // pending = ผู้ขายที่ยืนยันบัตรแล้วและรอผูกกับบิลที่กำลังชั่ง {seller_id,name,cid}
 
   const MON=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
   function fmtDate(s){s=String(s||'');if(!/^\d{8}$/.test(s))return s||'-';if(s.startsWith('9999'))return 'ตลอดชีวิต';
@@ -3365,64 +3374,132 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
   function expired(s){s=String(s||'');if(!/^\d{8}$/.test(s)||s.startsWith('9999'))return false;
    const y=+s.slice(0,4)-543,m=(+s.slice(4,6))||12,d=(+s.slice(6,8))||28,e=new Date(y,m-1,d,23,59,59);return e<new Date()}
   const cidFmt=c=>/^\d{13}$/.test(c)?c.replace(/^(\d)(\d{4})(\d{5})(\d{2})(\d)$/,'$1-$2-$3-$4-$5'):c;
+  // ชื่อที่จะลงบิล = ชื่อ + กลาง + สกุล (ไม่มีคำนำหน้า)
+  const sellerName=c=>[c.first_th,c.middle_th,c.last_th].filter(x=>x&&String(x).trim()).join(' ').replace(/\s+/g,' ').trim()||String(c.name_th||'').replace(c.prefix_th||'','').trim();
+  const nn=s=>String(s||'').replace(/\s*\(\d{4}\)\s*$/,'').replace(/\s+/g,'').replace(/^(นางสาว|นาย|นาง|น\.ส\.)/,'').toLowerCase();
+  const fmtTs=s=>{try{return new Date(s).toLocaleString('th-TH',{dateStyle:'medium',timeStyle:'short'})}catch(e){return s||''}};
+
+  // เรียกฟังก์ชันฐานข้อมูล (RPC); ถ้ายังไม่ได้รัน seller_ids_migration.sql ให้ error ชนิดพิเศษ
+  async function rpc(fn,args){const r=await sb.rpc(fn,args);
+   if(r.error){const m=String(r.error.message||'');
+    if(r.error.code==='PGRST202'||r.error.code==='42883'||/could not find the function|schema cache/i.test(m)){const e=new Error('NOMIG');e.nomig=true;throw e}
+    throw new Error(m)}return r.data}
+  const NOMIG='ฐานข้อมูลยังไม่มีที่เก็บข้อมูลบัตร — ให้รันไฟล์ <b>seller_ids_migration.sql</b> ใน Supabase > SQL Editor ก่อน (ครั้งเดียว)';
+
+  const AK='mk_idauto';
+  const autoOn=()=>{try{return localStorage.getItem(AK)==='1'}catch(e){return false}};
+  const autoSet=v=>{try{localStorage.setItem(AK,v?'1':'0')}catch(e){}};
 
   function show(html){BX.innerHTML=html}
-  function state(icon,title,sub,btns){show('<h3>🪪 อ่านบัตรประชาชน</h3><div class="st"><div class="big">'+icon+'</div><b>'+escH(title)+'</b>'+(sub?'<small>'+sub+'</small>':'')+'</div><div class="acts">'+(btns||'')+'<button data-a="close">ปิด</button></div>')}
+  function state(icon,title,sub,btns){show('<h3>🪪 '+(ctx.mode==='weigh'?'ตรวจสอบข้อมูลผู้ขาย':'อ่านบัตรประชาชน')+'</h3><div class="st"><div class="big">'+icon+'</div><b>'+escH(title)+'</b>'+(sub?'<small>'+sub+'</small>':'')+'</div><div class="acts">'+(btns||'')+'<button data-a="close">ปิด</button></div>')}
 
-  async function start(){
+  async function readFlow(){
    const me=++run;if(!M.open)M.showModal();
+   const RB='<button class="pri" data-a="retry">ลองใหม่</button>';
    state('⏳','กำลังเชื่อมต่อโปรแกรมอ่านบัตร…','');
    let st;
-   try{const p=await call('/ping',3500);if(!p.ok)throw 0;st=await call('/status',4000)}
-   catch(e){if(me!==run)return;
-    return state('🔌','ยังไม่ได้เปิดโปรแกรมอ่านบัตรในเครื่องนี้','เปิดโปรแกรม <b>thai_id_agent.py</b> ค้างไว้ที่เครื่องหน้าร้าน แล้วกด "ลองใหม่"<br>(ถ้าเบราว์เซอร์ถามสิทธิ์เข้าถึงอุปกรณ์ในเครือข่ายภายใน ให้กด อนุญาต)','<button class="pri" data-a="retry">ลองใหม่</button>')}
+   const ck=await agentCheck();if(me!==run)return;
+   if(ck==='down')return state('🔌','ยังไม่ได้เปิดโปรแกรมอ่านบัตรในเครื่องนี้',downHtml(),RB);
+   if(ck==='denied')return state('🚫','โปรแกรมไม่ยอมรับคำขอจากเว็บนี้',deniedHtml(),RB);
+   try{st=await call('/status',4000)}catch(e){if(me!==run)return;return state('🔌','การเชื่อมต่อโปรแกรมอ่านบัตรหลุด',downHtml(),RB)}
    const t0=Date.now();
    for(;;){
     if(me!==run)return;
     const j=st.j||{};
-    if(!st.ok)return state('⚠️','โปรแกรมอ่านบัตรไม่ยอมรับคำขอ',escH(j.error||'ตรวจค่า --origin ของโปรแกรมให้ตรงกับที่อยู่เว็บร้าน'),'<button class="pri" data-a="retry">ลองใหม่</button>');
-    if(j.error&&!j.reader)return state('⚠️','โปรแกรมอ่านบัตรมีปัญหา',escH(j.error),'<button class="pri" data-a="retry">ลองใหม่</button>');
+    if(!st.ok)return state('⚠️','โปรแกรมอ่านบัตรไม่ยอมรับคำขอ',escH(j.error||'ตรวจค่า --origin ของโปรแกรมให้ตรงกับที่อยู่เว็บร้าน'),RB);
+    if(j.error&&!j.reader)return state('⚠️','โปรแกรมอ่านบัตรมีปัญหา',escH(j.error),RB);
     if(!j.reader)state('🔎','ไม่พบเครื่องอ่านบัตร','เสียบสาย USB ของเครื่องอ่านบัตร แล้วรอสักครู่ (จะลองให้เองอัตโนมัติ)');
     else if(!j.card)state('💳','เสียบบัตรประชาชนในเครื่องอ่าน','เครื่องอ่าน: '+escH(j.reader)+'<small>หันชิปเข้าด้านเดียวกับเครื่อง เสียบให้สุด</small>');
     else break;
-    if(Date.now()-t0>90000)return state('⌛','รอบัตรนานเกินไป','','<button class="pri" data-a="retry">ลองใหม่</button>');
+    if(Date.now()-t0>90000)return state('⌛','รอบัตรนานเกินไป','',RB);
     await new Promise(r=>setTimeout(r,1500));
-    try{st=await call('/status',4000)}catch(e){return state('🔌','การเชื่อมต่อโปรแกรมอ่านบัตรหลุด','','<button class="pri" data-a="retry">ลองใหม่</button>')}
+    try{st=await call('/status',4000)}catch(e){return state('🔌','การเชื่อมต่อโปรแกรมอ่านบัตรหลุด','',RB)}
    }
    state('📖','กำลังอ่านบัตร… อย่าดึงบัตรออก','ประมาณ 5–10 วินาที (รวมรูปถ่าย)');
    let r;
    try{r=await call('/read?photo=1',45000)}catch(e){if(me!==run)return;return state('⚠️','อ่านบัตรไม่สำเร็จ',escH(e&&e.name=='AbortError'?'หมดเวลา':String(e)),'<button class="pri" data-a="retry">อ่านใหม่</button>')}
    if(me!==run)return;
    if(!r.ok)return state('⚠️','อ่านบัตรไม่สำเร็จ',escH((r.j&&r.j.error)||('รหัส '+r.status)),'<button class="pri" data-a="retry">อ่านใหม่</button>');
-   render(r.j)}
+   ctx.card=r.j;
+   if(ctx.stored){   // หน้าตรวจบิลที่ผูกบัตรไว้แล้ว -> เทียบเลขบัตร
+    render(r.j,{cmp:String(r.j.cid)===String(ctx.stored.cid)?'ok':'bad'})}
+   else render(r.j,{})}
 
-  function render(c){
-   const age=ageOf(c.dob),exp=expired(c.expiry);
+  // แสดงข้อมูลบัตร (c = ข้อมูลที่อ่านได้ หรือที่เก็บไว้) | o.stored=true คือข้อมูลที่เก็บไว้ ไม่ใช่บัตรที่เสียบ
+  function render(c,o){
+   o=o||{};const age=ageOf(c.dob),exp=expired(c.expiry),nm=sellerName(c);
    const ph=c.photo_b64?'<img class="ph" alt="" src="data:image/jpeg;base64,'+c.photo_b64+'">':'<div class="ph">👤</div>';
    const flags=[];
+   if(o.cmp==='ok')flags.push('<div class="flag ok"><b>✓ ตรงกัน</b> — บัตรที่เสียบตอนนี้คือบัตรเดียวกับที่ยืนยันไว้กับบิลนี้</div>');
+   if(o.cmp==='bad')flags.push('<div class="flag bad"><b>✗ ไม่ตรงกัน</b> — บัตรที่เสียบตอนนี้ ไม่ใช่บัตรที่ยืนยันไว้กับบิลนี้ (เลขบัตรที่ยืนยันไว้: '+escH(cidFmt(ctx.stored.cid))+' · '+escH(ctx.stored.name_th||'')+')</div>');
+   if(ctx.mode!=='weigh'&&ctx.seller&&nn(ctx.seller)!=='ลูกค้าทั่วไป'&&nn(nm)!==nn(ctx.seller)&&!(nn(ctx.seller)&&nn(nm).includes(nn(ctx.seller))))
+    flags.push('<div class="flag warn">⚠ ชื่อบนบัตร (<b>'+escH(nm)+'</b>) ไม่ตรงกับชื่อผู้ขายในบิล (<b>'+escH(ctx.seller)+'</b>)</div>');
+   if(ctx.mode==='weigh'){const cur=($('seller')||{}).value;if(cur&&cur.trim()&&nn(cur)!==nn(nm))flags.push('<div class="flag warn">ช่อง "ชื่อผู้ขาย" มีชื่อ <b>'+escH(cur)+'</b> อยู่ — ถ้ายืนยัน จะถูกแทนที่ด้วยชื่อจากบัตร</div>')}
    if(exp)flags.push('<div class="flag bad">⚠ บัตรหมดอายุแล้ว (หมดอายุ '+escH(fmtDate(c.expiry))+')</div>');
-   if(c.cid&&c.cid_valid===false)flags.push('<div class="flag bad">⚠ เลขบัตรไม่ผ่านการตรวจเลขหลักสุดท้าย อาจอ่านผิดหรือบัตรผิดปกติ</div>');
-   if(!exp&&c.cid_valid!==false)flags.push('<div class="flag ok">✓ บัตรยังไม่หมดอายุ และเลขบัตรผ่านการตรวจเบื้องต้น</div>');
-   show('<h3>🪪 ข้อมูลบัตรประชาชน</h3><div class="card">'+ph+'<div class="kv">'
+   if(c.cid&&c.cid_valid===false)flags.push('<div class="flag bad">⚠ เลขบัตรไม่ผ่านการตรวจเลขหลักสุดท้าย อาจอ่านผิดหรือบัตรผิดปกติ — กด "อ่านใหม่"</div>');
+   if(!exp&&c.cid_valid!==false&&!o.cmp&&!o.stored)flags.push('<div class="flag ok">✓ บัตรยังไม่หมดอายุ และเลขบัตรผ่านการตรวจเบื้องต้น</div>');
+   let acts,note,title;
+   if(o.stored){title='🪪 ข้อมูลบัตรที่ยืนยันไว้กับบิลนี้';
+    acts='<button class="pri" data-a="retry">🔍 เสียบบัตรเพื่อเทียบ</button><button data-a="close">ปิด</button>';
+    note='ยืนยันเมื่อ '+escH(fmtTs(ctx.stored.linked_at))+' · '+(ctx.stored.method==='card'?'ตอนชั่ง/รับซื้อ':'ตอนตรวจบิล')+' · ข้อมูลนี้เห็นได้เฉพาะผู้จ่ายเงิน/แอดมิน'}
+   else{
+    const bad=c.cid_valid===false;
+    if(ctx.mode==='weigh'){title='🪪 ตรวจสอบข้อมูลผู้ขาย';
+     acts='<button class="pri" data-a="ok"'+(bad?' disabled':'')+'>✅ ยืนยัน — บันทึก และใช้ชื่อนี้เป็นผู้ขาย</button><button data-a="retry">🔄 อ่านใหม่</button><button data-a="close">ไม่ใช่ / ปิด</button>';
+     note='เมื่อกดยืนยัน: ข้อมูลทั้งหมดบนบัตรถูกบันทึกเป็นประวัติผู้ขาย (เห็นได้เฉพาะผู้จ่ายเงิน/แอดมิน) และใส่เฉพาะ <b>ชื่อ</b> ลงช่อง "ชื่อผู้ขาย" ในบิล'}
+    else if(o.cmp){title='🪪 เทียบบัตรกับบิล';acts='<button class="pri" data-a="retry">🔄 เทียบใหม่</button><button data-a="close">ปิด</button>';note='ข้อมูลที่แสดงคือบัตรที่เสียบอยู่ตอนนี้ — ไม่ได้บันทึกเพิ่ม'}
+    else{title='🪪 ข้อมูลบัตรประชาชน';
+     acts=(ctx.nomig?'':'<button class="pri" data-a="ok"'+(bad?' disabled':'')+'>✅ ยืนยัน — บันทึก และผูกกับบิลนี้</button>')+'<button data-a="retry">🔄 อ่านใหม่</button><button data-a="close">ปิด</button>';
+     note=ctx.nomig?NOMIG:'บิลนี้ยังไม่ได้ผูกบัตร — เมื่อกดยืนยัน ข้อมูลบัตรจะถูกบันทึกเป็นประวัติผู้ขาย และผูกกับบิลนี้ (ไม่เปลี่ยนชื่อผู้ขายในบิล)'}}
+   show('<h3>'+title+'</h3><div class="card">'+ph+'<div class="kv">'
     +'<span>เลขบัตร</span><b class="cid">'+escH(cidFmt(c.cid))+'</b>'
     +'<span>ชื่อ-สกุล</span><b>'+escH(c.name_th)+'</b>'
     +'<span>ภาษาอังกฤษ</span><b>'+escH(c.name_en||'-')+'</b>'
     +'<span>เกิด</span><b>'+escH(fmtDate(c.dob))+(age!=null?' (อายุ '+age+' ปี)':'')+'</b>'
     +'<span>เพศ</span><b>'+escH(c.gender||'-')+'</b>'
-    +(ctx.seller?'<span>ชื่อในบิล</span><b>'+escH(ctx.seller)+'</b>':'')
+    +(ctx.mode==='weigh'?'<span>ชื่อที่จะลงบิล</span><b>'+escH(nm)+'</b>':(ctx.seller?'<span>ชื่อในบิล</span><b>'+escH(ctx.seller)+'</b>':''))
     +'<span>ที่อยู่</span><b>'+escH(c.address||'-')+'</b>'
     +'<span>ออกบัตร</span><b>'+escH(fmtDate(c.issue_date))+' · '+escH(c.issuer||'')+'</b>'
     +'<span>หมดอายุ</span><b>'+escH(fmtDate(c.expiry))+'</b></div></div>'
-    +flags.join('')
-    +'<div class="acts"><button class="pri" data-a="retry">🔄 อ่านใหม่</button><button data-a="close">ปิด</button></div>'
-    +'<div class="note">ข้อมูลแสดงบนจอนี้เท่านั้น ไม่ได้บันทึกลงระบบ — เมื่อปิดหน้าต่าง ข้อมูลจะถูกล้างออกจากหน้าจอ</div>')}
+    +flags.join('')+'<div class="acts">'+acts+'</div><div class="note">'+note+'</div>')}
 
-  function close(){run++;if(M.open)M.close();BX.innerHTML=''}
-  M.addEventListener('close',()=>{run++;BX.innerHTML=''});   // Esc ก็ล้างข้อมูลออกจากหน้าจอ
-  BX.addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(!b)return;const a=b.dataset.a;
-   if(a==='close')close();else if(a==='retry')start();});
+  function setSeller(name){const s=$('seller');if(s){s.value=name;s.dispatchEvent(new Event('input',{bubbles:true}))}const k=$('tks');if(k)k.value=name}
+
+  async function confirmCard(){
+   if(busy||!ctx.card)return;busy=true;const c=ctx.card,me=run;
+   state('💾','กำลังบันทึก…','');
+   try{
+    const r=await rpc('save_seller_id',{p:c});
+    if(ctx.mode==='weigh'){
+     setSeller(r.customer_name);pending={seller_id:r.seller_id,name:r.customer_name,cid:c.cid};chip();
+     toast('✓ ยืนยันผู้ขาย: '+r.customer_name+(r.conflict?' (มีลูกค้าชื่อเดียวกันแต่คนละเลขบัตร จึงต่อท้ายเลข 4 ตัวท้ายบัตร)':r.existed?' (เคยบันทึกบัตรนี้แล้ว — อัปเดตข้อมูล)':r.linked_existing?' (ตรงกับลูกค้าเดิมในประวัติ)':''),r.conflict?9000:4000);
+     close();setTimeout(()=>{const p=$('plate');if(p&&!p.value)p.focus()},60)}
+    else{
+     await rpc('link_bill_seller',{p_bill:ctx.billId,p_seller:r.seller_id,p_method:'card_review'});
+     toast('✓ บันทึกบัตรและผูกกับบิลนี้แล้ว');close()}
+   }catch(e){
+    if(me!==run)return;
+    state('⚠️','บันทึกไม่สำเร็จ',e.nomig?NOMIG:escH(e.message),'<button class="pri" data-a="ok">ลองบันทึกอีกครั้ง</button><button data-a="retry">🔄 อ่านใหม่</button>')
+   }finally{busy=false}}
+
+  function close(){run++;if(M.open)M.close();BX.innerHTML='';ctx.card=null}
+  M.addEventListener('close',()=>{run++;BX.innerHTML='';ctx.card=null});   // Esc ก็ล้างข้อมูลออกจากหน้าจอ
+  BX.addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(!b||b.disabled)return;const a=b.dataset.a;
+   if(a==='close')close();else if(a==='retry')readFlow();else if(a==='ok')confirmCard();else if(a==='reopen')openReview(ctx.billId,ctx.seller)});
   M.addEventListener('click',e=>{if(e.target===M)close()});
-  // ปุ่ม "🪪 อ่านบัตร" แทรกในหน้าต่างตรวจ/จ่ายบิล ถัดจากปุ่ม 🖨 ใบเสร็จ (ขนาดเท่ากัน) — เห็นเฉพาะผู้จ่ายเงิน/แอดมิน
+
+  // ---- ปุ่ม 🪪 ในหน้าต่างตรวจ/จ่ายบิล ----
+  async function openReview(billId,seller){
+   ctx={mode:'review',billId,seller:seller||''};const me=++run;if(!M.open)M.showModal();
+   state('⏳','กำลังตรวจข้อมูลบิล…','');
+   let st=null;
+   try{st=await rpc('get_bill_seller',{p_bill:billId})}
+   catch(e){if(me!==run)return;
+    if(e.nomig)ctx.nomig=true;
+    else return state('⚠️','ตรวจข้อมูลบิลไม่สำเร็จ',escH(e.message),'<button class="pri" data-a="reopen">ลองใหม่</button>')}
+   if(me!==run)return;
+   if(st){ctx.stored=st;render(st,{stored:true})}   // เคยยืนยันบัตรกับบิลนี้แล้ว: แสดงข้อมูลที่เก็บไว้ + ปุ่มเสียบบัตรเพื่อเทียบ
+   else readFlow()}                                   // ยังไม่เคย: อ่านบัตรตอนนี้เพื่อบันทึก+ผูก
   const shb1=window.showBill;
   if(typeof shb1==='function')window.showBill=function(id){
    const p=shb1.apply(this,arguments);
@@ -3432,10 +3509,67 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
     const pr=[...d.querySelectorAll('.row button')].find(x=>/printBill/.test(x.getAttribute('onclick')||''));
     if(!pr)return p;
     const bt=document.createElement('button');bt.type='button';bt.className='mkIdRead';bt.textContent='🪪 อ่านบัตร';
-    bt.onclick=()=>{ctx={seller:b.seller||''};start()};
+    bt.onclick=()=>openReview(id,b.seller||'');
     pr.insertAdjacentElement('afterend',bt);
    }catch(e){console.warn('[r42]',e)}
    return p};
+
+  // ---- ผูกบิลที่บันทึกใหม่กับผู้ขายที่ยืนยันบัตรไว้ (เฉพาะเมื่อชื่อในบิลยังตรงกับที่ยืนยัน) ----
+  const ib1=window.insBill;
+  if(typeof ib1==='function')window.insBill=async function(row){
+   const b=await ib1.apply(this,arguments);
+   try{if(pending&&row&&String(row.seller_name||'').trim()===pending.name)
+     await rpc('link_bill_seller',{p_bill:b.id,p_seller:pending.seller_id,p_method:'card'})}
+   catch(e){toast('บันทึกบิลแล้ว แต่ผูกบัตรกับบิลไม่สำเร็จ ('+(e.nomig?'ยังไม่ได้รัน seller_ids_migration.sql':e.message)+') — เปิดบิลแล้วกด 🪪 อ่านบัตร เพื่อผูกภายหลังได้',10000)}
+   return b};
+  const rb1=window.resetBill;
+  if(typeof rb1==='function')window.resetBill=function(){pending=null;const r=rb1.apply(this,arguments);try{chip()}catch(e){}return r};
+
+  // ---- แถบสถานะใต้ช่อง "ชื่อผู้ขาย" + ตรวจจับการเสียบบัตรอัตโนมัติ (เฉพาะเครื่องที่กด "เปิดในเครื่องนี้") ----
+  let cs='off';   // off | wait | down | denied | nocard(ไม่พบเครื่องอ่าน)
+  function chip(){
+   const s=$('seller');if(!s)return;let el=document.getElementById('idchip');
+   if(!el){const g=s.closest('.g');if(!g)return;el=document.createElement('div');el.id='idchip';el.className='m';
+    el.style.cssText='margin:6px 0 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px';
+    el.addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(!b)return;const a=b.dataset.c;
+     if(a==='on'){autoSet(true);present=false;cs='wait';if(!tt)tick();chip()}
+     else if(a==='off'){autoSet(false);cs='off';chip()}
+     else if(a==='read'){ctx={mode:'weigh'};readFlow()}});
+    g.insertAdjacentElement('afterend',el)}
+   const bt=(c,t)=>'<button type="button" data-c="'+c+'" style="padding:3px 9px;font-size:12px;border-radius:8px">'+t+'</button>';
+   let h;
+   if(pending&&$('seller').value.trim()===pending.name)h='<span style="color:#16a34a">✓ ยืนยันบัตรแล้ว: <b>'+escH(pending.name)+'</b></span>'+bt('read','🪪 อ่านบัตรใหม่');
+   else if(!autoOn())h='<span>🪪 ตรวจบัตรอัตโนมัติ: ปิด</span>'+bt('on','เปิดในเครื่องนี้')+bt('read','🪪 อ่านบัตร');
+   else if(cs==='down')h='<span style="color:#dc2626">🪪 ยังไม่พบโปรแกรมอ่านบัตร (เปิด mk_local_agent.py ค้างไว้)</span>'+bt('read','รายละเอียด')+bt('off','ปิดอัตโนมัติ');
+   else if(cs==='denied')h='<span style="color:#dc2626">🪪 โปรแกรมไม่ยอมรับเว็บนี้ (ตรวจค่า --origin)</span>'+bt('read','รายละเอียด')+bt('off','ปิดอัตโนมัติ');
+   else if(cs==='nocard')h='<span style="color:#d97706">🪪 ไม่พบเครื่องอ่านบัตร (เสียบ USB)</span>'+bt('off','ปิดอัตโนมัติ');
+   else h='<span style="color:#16a34a">🪪 พร้อมอ่านบัตร — เสียบบัตรผู้ขายได้เลย</span>'+bt('read','🪪 อ่านบัตร')+bt('off','ปิดอัตโนมัติ');
+   el.innerHTML=h}
+
+  let present=false,fails=0,tt=null;
+  const otherDlg=()=>[...document.querySelectorAll('dialog[open]')].some(x=>x!==M);
+  async function tick(){
+   tt=null;let d=1500;
+   try{
+    if(!autoOn()){cs='off';chip();return}   // ปิดอยู่: หยุดวนจนกว่าจะกดเปิด
+    const on=typeof ME!=='undefined'&&ME&&document.visibilityState==='visible'&&$('weigh')&&$('weigh').classList.contains('on');
+    if(!on){present=false;d=2500}
+    else if(otherDlg()){d=2500}
+    else{
+     chip();
+     let r;try{r=await call('/status',2500);fails=0}catch(e){fails++;cs='down';present=false;chip();d=fails>=3?20000:6000;return}
+     if(!r.ok){cs='denied';present=false;chip();d=30000;return}
+     const j=r.j||{};
+     if(!j.reader){cs='nocard';present=false;d=4000}
+     else{cs='wait';
+      if(j.card){if(!present){present=true;
+        if(!M.open&&!(pending&&$('seller').value.trim()===pending.name)&&!busy){ctx={mode:'weigh'};readFlow()}}}
+      else present=false}
+     chip()}
+   }catch(e){console.warn('[r42]',e)}
+   finally{if(autoOn())tt=setTimeout(tick,d)}}
+  const boot=()=>{try{chip();if(autoOn())tick()}catch(e){console.warn('[r42]',e)}};
+  if(document.readyState==='complete')setTimeout(boot,800);else addEventListener('load',()=>setTimeout(boot,800));
   }
 
   // =================== (2) เครื่องพิมพ์ WiFi ===================
@@ -3486,7 +3620,7 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
    function pick(p){sel=p;q('.wfip').value=p.ip;q('.wfpt').value=p.port;L.querySelectorAll('.wfi').forEach(x=>x.classList.toggle('sel',x.dataset.ip===p.ip))}
    q('.sc').onclick=async()=>{
     L.innerHTML='<div class="m">⏳ กำลังค้นหาในวง WiFi/LAN… (ประมาณ 5–15 วินาที)</div>';
-    try{const p=await call('/ping',3500);if(!p.ok)throw 0}catch(e){L.innerHTML='<div class="m" style="color:#dc2626">ยังไม่ได้เปิดโปรแกรม mk_local_agent.py ในเครื่องนี้ (เปิดค้างไว้ แล้วกดค้นหาใหม่) — ถ้าเบราว์เซอร์ถามสิทธิ์เข้าถึงอุปกรณ์ในเครือข่ายภายใน ให้กดอนุญาต</div>';return}
+    {const ck=await agentCheck();if(ck!=='ok'){L.innerHTML='<div class="m" style="color:#dc2626">'+(ck==='denied'?'<b>โปรแกรมไม่ยอมรับคำขอจากเว็บนี้</b><br>'+deniedHtml():'<b>ยังไม่ได้เปิดโปรแกรมในเครื่องนี้</b><br>'+downHtml())+'</div>';return}}
     let r;try{r=await call('/printers/scan',60000)}catch(e){L.innerHTML='<div class="m" style="color:#dc2626">ค้นหาไม่สำเร็จ: '+escH(e.name==='AbortError'?'หมดเวลา':e.message)+'</div>';return}
     if(!r.ok){L.innerHTML='<div class="m" style="color:#dc2626">'+escH((r.j&&r.j.error)||'โปรแกรมไม่ยอมรับคำขอ (ตรวจค่า --origin)')+'</div>';return}
     const ps=r.j.printers||[];
@@ -3498,8 +3632,8 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
    async function apply(){
     const ip=q('.wfip').value.trim(),port=+q('.wfpt').value||9100;
     if(!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)){toast('ใส่ IP เครื่องพิมพ์ให้ถูกต้อง เช่น 192.168.1.50');return null}
-    let r;try{r=await call('/printers/probe?ip='+encodeURIComponent(ip)+'&port='+port,5000)}catch(e){toast('ติดต่อโปรแกรม mk_local_agent.py ไม่ได้ (เปิดไว้หรือยัง?)',7000);return null}
-    if(!r.ok){toast((r.j&&r.j.error)||'โปรแกรมไม่ยอมรับคำขอ',7000);return null}
+    let r;try{r=await call('/printers/probe?ip='+encodeURIComponent(ip)+'&port='+port,5000)}catch(e){toast('ติดต่อโปรแกรม mk_local_agent.py ไม่ได้ — เปิดค้างไว้หรือยัง? ('+cmdHint()+')',9000);return null}
+    if(!r.ok){toast(r.status===403?'โปรแกรมไม่ยอมรับเว็บนี้ — เปิดใหม่ด้วย: '+cmdHint():((r.j&&r.j.error)||'โปรแกรมไม่ยอมรับคำขอ'),9000);return null}
     if(!r.j.open){toast('เครื่องพิมพ์ '+ip+':'+port+' ไม่ตอบ — ตรวจว่าเปิดเครื่อง ต่อ WiFi เดียวกัน และ IP ถูกต้อง',8000);return null}
     const w={ip,port,name:(sel&&sel.ip===ip&&sel.name)||'',on:true};wfSet(w);stat();onChange&&onChange();return w}
    q('.ok').onclick=async()=>{const w=await apply();if(w){toast('เชื่อมต่อเครื่องพิมพ์ WiFi แล้ว: '+w.ip);close()}};
