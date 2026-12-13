@@ -3364,7 +3364,7 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
   document.body.insertAdjacentHTML('beforeend','<dialog id="idm"><div class="box" id="idbox"></div></dialog>');
   const M=document.getElementById('idm'),BX=document.getElementById('idbox');
   // mode: 'weigh' = เสียบบัตรตอนชั่ง→ยืนยัน→ลงชื่อผู้ขาย | 'review' = ปุ่ม 🪪 ในหน้าตรวจบิล (อ่านแล้วบันทึก+ผูกกับบิล) | ตรวจบิลที่ผูกไว้แล้ว = แสดงข้อมูลที่เก็บ/เทียบบัตร
-  let run=0,ctx={mode:'weigh'},pending=null,busy=false;   // pending = ผู้ขายที่ยืนยันบัตรแล้วและรอผูกกับบิลที่กำลังชั่ง {seller_id,name,cid}
+  let run=0,ctx={mode:'weigh'},pending=null,busy=false;const cidBy={};   // cidBy[bill_id] = เลขบัตรที่ยืนยันไว้ (จำในหน้านี้ ไว้พิมพ์ใบเสร็จทันทีโดยไม่ต้องอ่านฐานข้อมูลซ้ำ)   // pending = ผู้ขายที่ยืนยันบัตรแล้วและรอผูกกับบิลที่กำลังชั่ง {seller_id,name,cid}
 
   const MON=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
   function fmtDate(s){s=String(s||'');if(!/^\d{8}$/.test(s))return s||'-';if(s.startsWith('9999'))return 'ตลอดชีวิต';
@@ -3476,7 +3476,7 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
      close();setTimeout(()=>{const p=$('plate');if(p&&!p.value)p.focus()},60)}
     else{
      await rpc('link_bill_seller',{p_bill:ctx.billId,p_seller:r.seller_id,p_method:'card_review'});
-     toast('✓ บันทึกบัตรและผูกกับบิลนี้แล้ว');close()}
+     cidBy[ctx.billId]=c.cid;toast('✓ บันทึกบัตรและผูกกับบิลนี้แล้ว');close()}
    }catch(e){
     if(me!==run)return;
     state('⚠️','บันทึกไม่สำเร็จ',e.nomig?NOMIG:escH(e.message),'<button class="pri" data-a="ok">ลองบันทึกอีกครั้ง</button><button data-a="retry">🔄 อ่านใหม่</button>')
@@ -3519,11 +3519,28 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
   if(typeof ib1==='function')window.insBill=async function(row){
    const b=await ib1.apply(this,arguments);
    try{if(pending&&row&&String(row.seller_name||'').trim()===pending.name)
-     await rpc('link_bill_seller',{p_bill:b.id,p_seller:pending.seller_id,p_method:'card'})}
+     {await rpc('link_bill_seller',{p_bill:b.id,p_seller:pending.seller_id,p_method:'card'});cidBy[b.id]=pending.cid}}
    catch(e){toast('บันทึกบิลแล้ว แต่ผูกบัตรกับบิลไม่สำเร็จ ('+(e.nomig?'ยังไม่ได้รัน seller_ids_migration.sql':e.message)+') — เปิดบิลแล้วกด 🪪 อ่านบัตร เพื่อผูกภายหลังได้',10000)}
    return b};
   const rb1=window.resetBill;
   if(typeof rb1==='function')window.resetBill=function(){pending=null;const r=rb1.apply(this,arguments);try{chip()}catch(e){}return r};
+
+  // ---- ใบเสร็จ: ต่อจากบรรทัดชื่อผู้ขาย เพิ่มบรรทัด "เลขบัตร ปชช." (เฉพาะบิลที่ยืนยันบัตรแล้ว) — ใช้กับทุกวิธีพิมพ์ (เบราว์เซอร์/สาย/WiFi) เพราะเพิ่มที่ rcRows ----
+  const rr1=window.rcRows;
+  if(typeof rr1==='function')window.rcRows=function(rc){const R=rr1.apply(this,arguments);
+   try{if(rc&&rc.cid){const i=R.findIndex(r=>r&&r.k==='l'&&String(r.a).startsWith('ผู้ขาย:'));R.splice(i<0?R.length:i+1,0,{k:'l',a:'เลขบัตร ปชช.: '+cidFmt(rc.cid)})}}catch(e){console.warn('[r42]',e)}
+   return R};
+  const pb1=window.printBill;
+  if(typeof pb1==='function')window.printBill=async function(id){
+   try{let cid=cidBy[id];
+    if(!cid&&((typeof adm!=='undefined'&&adm)||(typeof cash!=='undefined'&&cash))){const st=await rpc('get_bill_seller',{p_bill:id});if(st&&st.cid){cid=cidBy[id]=st.cid}}
+    if(cid){const b=(typeof B!=='undefined'&&B.find(x=>x.id==id))||(typeof HB!=='undefined'&&HB.find(x=>x.id==id));
+     if(b)return window.doPrint(Object.assign(window.rcFromBill(b),{cid}))}}
+   catch(e){if(!e.nomig)console.warn('[r42] cid for receipt:',e)}
+   return pb1.apply(this,arguments)};   // ไม่มีเลขบัตร/อ่านไม่ได้ = พิมพ์แบบเดิมทุกอย่าง
+  const rd1=window.rcFromDraft;
+  if(typeof rd1==='function')window.rcFromDraft=function(){const rc=rd1.apply(this,arguments);
+   try{if(pending&&String(rc.seller||'').trim()===pending.name)rc.cid=pending.cid}catch(e){}return rc};
 
   // ---- แถบสถานะใต้ช่อง "ชื่อผู้ขาย" + ตรวจจับการเสียบบัตรอัตโนมัติ (เฉพาะเครื่องที่กด "เปิดในเครื่องนี้") ----
   let cs='off';   // off | wait | down | denied | nocard(ไม่พบเครื่องอ่าน)
@@ -3644,7 +3661,6 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
  }catch(e){console.warn('[r42]',e)}
 })();
 </script>
-
 
 <script>  
 if ('serviceWorker' in navigator) {
