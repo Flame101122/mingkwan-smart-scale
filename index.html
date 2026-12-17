@@ -3885,6 +3885,198 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
 })();
 </script>
 
+ <style>
+/* ===== r44 add-on: ส่งออกข้อมูลแบบเลือกได้ (CSV / Excel) ในเมนู "สำรองข้อมูล" ===== */
+#x44 .g44{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;margin:10px 0}
+#x44 .it{display:flex;gap:8px;align-items:flex-start;padding:9px 10px;border:1px solid #8884;border-radius:10px;cursor:pointer;background:var(--c2,transparent)}
+#x44 .it:has(input:checked){border-color:#10b981;background:#10b98115}
+#x44 .it input{margin-top:3px;transform:scale(1.2)}
+#x44 .it b{font-size:15px}#x44 .it small{display:block;opacity:.7;font-size:12px;margin-top:2px}
+#x44 .it .n{font-size:12px;color:#0f766e;font-weight:600}
+#x44 .bg{display:inline-block;font-size:11px;padding:0 6px;border-radius:999px;background:#8883;margin-left:4px;font-weight:600}
+#x44 .bg.lock{background:#fde8e8;color:#991b1b}
+#x44 .rg{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
+#x44 .rg input[type=date]{padding:6px 8px}
+#x44 .chips button{padding:4px 10px;font-size:13px;border-radius:999px}
+#x44 .fm label{margin-right:16px;cursor:pointer}
+#x44 progress{width:100%;height:12px}
+</style>
+<script>
+// ===== r44 add-on: การ์ด "📤 ส่งออกข้อมูลแบบเลือกได้" ในเมนู 💾 สำรองข้อมูล (แอดมินเท่านั้น) =====
+// ดึงเฉพาะข้อมูลตัวอักษร/ตัวเลข ไม่ดึงรูปและไม่ดึงข้อมูลที่ฝังรูป (บิลพัก/ตั๋วชั่งรถที่ค้าง) | เลือกเฉพาะคอลัมน์ที่ใช้ → ประหยัด Egress
+// Excel: ใช้ SheetJS จาก cdnjs ตอนกดดาวน์โหลด (ต้องออนไลน์) | วางต่อท้าย r27/r43 ก่อน <script> ของ serviceWorker | ลบก้อนนี้ = เหมือนเดิม
+(function(){
+ if(window.__mk44)return;window.__mk44=1;
+ const p2=n=>String(n).padStart(2,'0'),stamp=()=>{const d=new Date();return d.getFullYear()+p2(d.getMonth()+1)+p2(d.getDate())+'_'+p2(d.getHours())+p2(d.getMinutes())};
+ const escH=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ const X={busy:false,stop:false};
+ const fdt=v=>{if(!v)return '';const d=new Date(v);if(isNaN(d))return String(v);return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())+' '+p2(d.getHours())+':'+p2(d.getMinutes())+':'+p2(d.getSeconds())};
+ const num=v=>v==null||v===''?'':(+v);
+ const ST={pending:'รอจ่าย',approved:'จ่ายแล้ว',rejected:'ปฏิเสธ',void:'ยกเลิก'};
+ const one=v=>Array.isArray(v)?v[0]||{}:v||{};
+ let PF=null;   // profiles id -> name (โหลดครั้งเดียวต่อการส่งออก)
+ async function profMap(){if(PF)return PF;PF={};const{data,error}=await sb.from('profiles').select('id,name');if(error)throw new Error('profiles: '+error.message);data.forEach(p=>PF[p.id]=p.name);return PF}
+
+ // ตัวกรองช่วงวันที่: ts = คอลัมน์เวลา(timestamptz) | dt = คอลัมน์วันที่(date)
+ function rangeFilter(q,col,kind,R,ref){
+  if(!R||(!R.f&&!R.t))return q;
+  const key=ref?ref+'.'+col:col;
+  if(kind==='dt'){if(R.f)q=q.gte(key,R.f);if(R.t)q=q.lte(key,R.t);return q}
+  if(R.f)q=q.gte(key,new Date(R.f+'T00:00:00').toISOString());
+  if(R.t)q=q.lt(key,new Date(new Date(R.t+'T00:00:00').getTime()+864e5).toISOString());
+  return q}
+
+ // ---------- ชุดข้อมูลที่เลือกได้ ----------
+ // sel = คอลัมน์ที่ดึง | cnt = select ตอนนับ | ord = ลำดับ (ต้องคงที่เพื่อแบ่งหน้า) | b = ไบต์โดยประมาณต่อแถว | rng = ใช้ช่วงวันที่ไหม
+ const DS=[
+  {id:'cust',ic:'👤',t:'ลูกค้า + ทะเบียนรถ',d:'ลูกค้า 1 คน = 1 แถว พร้อมทะเบียนทั้งหมด',tbl:'customers',sel:'id,name,created_at,customer_plates(plate,last_used_at)',ord:['name'],b:140,
+   cols:[['ชื่อลูกค้า',r=>r.name],['ทะเบียนรถ',r=>[...(r.customer_plates||[])].sort((a,b)=>String(b.last_used_at).localeCompare(String(a.last_used_at))).map(p=>p.plate).join(' | ')],['จำนวนทะเบียน',r=>(r.customer_plates||[]).length],['เพิ่มเข้าระบบ',r=>fdt(r.created_at)]]},
+  {id:'ids',ic:'🪪',t:'ข้อมูลบัตรประชาชนลูกค้า',d:'เลขบัตร ชื่อ ที่อยู่ ฯลฯ (ไม่รวมรูปถ่ายบนบัตร)',tbl:'seller_ids',lock:1,
+   sel:'cid,prefix_th,first_th,middle_th,last_th,name_th,name_en,dob,gender,address,issuer,issue_date,expiry,source,read_count,read_at,customers(name)',ord:['read_at'],b:420,
+   cols:[['ชื่อลูกค้าในระบบ',r=>one(r.customers).name||''],['เลขบัตร ปชช.',r=>r.cid||'',1],['คำนำหน้า',r=>r.prefix_th],['ชื่อ',r=>r.first_th],['ชื่อกลาง',r=>r.middle_th],['นามสกุล',r=>r.last_th],['ชื่อ-สกุล (บัตร)',r=>r.name_th],['ชื่ออังกฤษ',r=>r.name_en],['วันเกิด (พ.ศ.)',r=>r.dob,1],['เพศ',r=>r.gender],['ที่อยู่',r=>r.address],['ออกโดย',r=>r.issuer],['วันออกบัตร (พ.ศ.)',r=>r.issue_date,1],['วันหมดอายุ (พ.ศ.)',r=>r.expiry,1],['ที่มา',r=>r.source==='card'?'อ่านจากบัตร':'กรอกมือ'],['จำนวนครั้งที่อ่าน',r=>r.read_count],['อ่านล่าสุด',r=>fdt(r.read_at)]]},
+  {id:'prod',ic:'🏷',t:'สินค้า / ราคา',d:'รหัส ชื่อ หมวด ราคา/กก. สถานะ',tbl:'products',pcol:'id',sel:'code,name,category,price_per_kg,active,sort_order,created_at',ord:['sort_order','code'],b:130,
+   cols:[['รหัส',r=>r.code,1],['ชื่อสินค้า',r=>r.name],['หมวด',r=>r.category],['ราคา/กก.',r=>num(r.price_per_kg)],['เปิดใช้งาน',r=>r.active?'ใช่':'ไม่'],['ลำดับ',r=>r.sort_order],['สร้างเมื่อ',r=>fdt(r.created_at)]]},
+  {id:'bill',ic:'🧾',t:'บิลรับซื้อ',d:'หัวบิล: เลขที่ วันที่ ผู้ขาย ยอด สถานะ ผู้บันทึก/ผู้อนุมัติ',tbl:'bills',rng:['created_at','ts'],
+   sel:'bill_no,created_at,seller_name,total,status,note,scale_no,audit,audit_note,approved_at,approved_by,recorder_id,voided_at,void_reason,returned_at,return_note',ord:['created_at','id'],b:360,pf:1,
+   cols:[['เลขที่บิล',r=>r.bill_no,1],['วันที่-เวลา',r=>fdt(r.created_at)],['ผู้ขาย',r=>r.seller_name],['ยอดรวม (บาท)',r=>num(r.total)],['สถานะ',r=>ST[r.status]||r.status],['หมายเหตุ/ทะเบียน',r=>r.note],['เครื่องชั่ง',r=>r.scale_no],['ผู้ชั่ง/บันทึก',r=>PF[r.recorder_id]||''],['ผู้อนุมัติ/จ่าย',r=>PF[r.approved_by]||''],['เวลาอนุมัติ',r=>fdt(r.approved_at)],['ตรวจสอบ',r=>r.audit==='none'?'':r.audit],['หมายเหตุตรวจสอบ',r=>r.audit_note],['ยกเลิกเมื่อ',r=>fdt(r.voided_at)],['เหตุผลยกเลิก',r=>r.void_reason],['ตีคืนเมื่อ',r=>fdt(r.returned_at)],['เหตุผลตีคืน',r=>r.return_note]]},
+  {id:'item',ic:'⚖',t:'รายการสินค้าในบิล',d:'แต่ละรายการที่ชั่ง: สินค้า น้ำหนัก ราคา จำนวนเงิน (เลือกช่วงวันที่ตามบิล)',tbl:'bill_items',pcol:'product_id',rng:['created_at','ts','bills'],
+   sel:'product_name,gross_kg,tare_kg,impurity_pct,net_kg,price_per_kg,amount,weight_src,heavy_kg,light_kg,bills!inner(bill_no,created_at,seller_name,status)',cnt:'id,bills!inner(id)',ord:['id'],b:330,
+   cols:[['เลขที่บิล',r=>one(r.bills).bill_no,1],['วันที่-เวลา',r=>fdt(one(r.bills).created_at)],['ผู้ขาย',r=>one(r.bills).seller_name],['สถานะบิล',r=>ST[one(r.bills).status]||one(r.bills).status],['สินค้า',r=>r.product_name],['น้ำหนักรวม (กก.)',r=>num(r.gross_kg)],['หักภาชนะ (กก.)',r=>num(r.tare_kg)],['หักสิ่งเจือปน (%)',r=>num(r.impurity_pct)],['น้ำหนักสุทธิ (กก.)',r=>num(r.net_kg)],['ราคา/กก.',r=>num(r.price_per_kg)],['จำนวนเงิน (บาท)',r=>num(r.amount)],['ที่มาน้ำหนัก',r=>r.weight_src],['รถหนัก (กก.)',r=>num(r.heavy_kg)],['รถเบา (กก.)',r=>num(r.light_kg)]]},
+  {id:'ph',ic:'📈',t:'ประวัติการเปลี่ยนราคา',d:'วันที่ สินค้า ราคาเก่า → ราคาใหม่ ผู้แก้',tbl:'price_history',pcol:'product_id',rng:['changed_at','ts'],sel:'changed_at,old_price,new_price,changed_by,products(code,name)',ord:['changed_at','id'],b:170,pf:1,
+   cols:[['วันที่-เวลา',r=>fdt(r.changed_at)],['รหัสสินค้า',r=>one(r.products).code,1],['สินค้า',r=>one(r.products).name],['ราคาเก่า',r=>num(r.old_price)],['ราคาใหม่',r=>num(r.new_price)],['ผู้แก้',r=>PF[r.changed_by]||'']]},
+  {id:'sdoc',ic:'📦',t:'ใบสต็อก (ซื้อ/ขาย/ตัดสต็อก)',d:'เลขที่ ประเภท วันที่ คู่ค้า สถานะ',tbl:'stock_docs',rng:['doc_date','dt'],sel:'doc_no,doc_type,doc_date,party,note,alloc,status,void_reason,created_at',ord:['doc_date','id'],b:210,
+   cols:[['เลขที่เอกสาร',r=>r.doc_no,1],['ประเภท',r=>r.doc_type],['วันที่',r=>r.doc_date],['คู่ค้า',r=>r.party],['หมายเหตุ',r=>r.note],['การปันส่วน',r=>r.alloc],['สถานะ',r=>r.status==='active'?'ใช้งาน':r.status==='void'?'ยกเลิก':r.status],['เหตุผลยกเลิก',r=>r.void_reason],['สร้างเมื่อ',r=>fdt(r.created_at)]]},
+  {id:'smov',ic:'📦',t:'รายการสต็อก',d:'แต่ละรายการในใบสต็อก: สินค้า กก. มูลค่า ยอดขาย (ช่วงวันที่ตามใบสต็อก)',tbl:'stock_moves',pcol:'product_id',rng:['doc_date','dt','stock_docs'],
+   sel:'product_id,kg,value,sale_amount,role,note,stock_docs!inner(doc_no,doc_type,doc_date,party,status)',cnt:'id,stock_docs!inner(id)',ord:['id'],b:260,prod:1,
+   cols:[['เลขที่เอกสาร',r=>one(r.stock_docs).doc_no,1],['ประเภท',r=>one(r.stock_docs).doc_type],['วันที่',r=>one(r.stock_docs).doc_date],['คู่ค้า',r=>one(r.stock_docs).party],['สถานะเอกสาร',r=>one(r.stock_docs).status],['สินค้า',r=>(PD&&PD[r.product_id])||r.product_id],['กก.',r=>num(r.kg)],['มูลค่า',r=>num(r.value)],['ยอดขาย',r=>num(r.sale_amount)],['บทบาท',r=>r.role],['หมายเหตุ',r=>r.note]]},
+  {id:'staff',ic:'🧑‍💼',t:'รายชื่อผู้ใช้งาน',d:'ชื่อ บทบาท สถานะ อีเมล (ไม่มีรหัสผ่าน)',tbl:'profiles',sel:'name,role,active,user_emails(email)',ord:['name'],b:110,
+   cols:[['ชื่อ',r=>r.name],['บทบาท',r=>r.role],['ใช้งานอยู่',r=>r.active?'ใช่':'ไม่'],['อีเมล',r=>one(r.user_emails).email||'']]},
+  {id:'tare',ic:'🧺',t:'ค่าหักภาชนะที่ตั้งไว้',d:'ชื่อภาชนะ และน้ำหนัก (กก.)',tbl:'tare_presets',sel:'name,weight_kg',ord:['name'],b:60,
+   cols:[['ชื่อ',r=>r.name],['น้ำหนัก (กก.)',r=>num(r.weight_kg)]]}
+ ];
+ let PD=null;
+ const PS=new Set();let PL=null;   // PS = id สินค้าที่เลือก | PL = รายชื่อสินค้าที่อ่านจากฐาน
+ async function prodMap(){if(PD)return PD;PD={};const{data,error}=await sb.from('products').select('id,name');if(error)throw new Error('products: '+error.message);data.forEach(p=>PD[p.id]=p.name);return PD}
+
+ function qb(ds,R,count){
+  let q=sb.from(ds.tbl).select(count?(ds.cnt||'*'):ds.sel,count?{count:'exact',head:true}:undefined);
+  if(ds.rng)q=rangeFilter(q,ds.rng[0],ds.rng[1],R,ds.rng[2]);
+  if(ds.pcol&&PS.size)q=q.in(ds.pcol,[...PS]);   // เลือกสินค้าไว้ = เอาเฉพาะสินค้าเหล่านั้น (ไม่เลือก = ทั้งหมด)
+  return q}
+ async function countOf(ds,R){const{count,error}=await qb(ds,R,true);if(error)throw new Error(error.message);return count||0}
+ async function fetchAll(ds,R,onN){
+  const rows=[];
+  for(let o=0;;o+=1000){
+   if(X.stop)throw new Error('ยกเลิกแล้ว');
+   let q=qb(ds,R,false);ds.ord.forEach(c=>{q=q.order(c,{ascending:true})});
+   const{data,error}=await q.range(o,o+999);if(error)throw new Error(ds.t+': '+error.message);
+   rows.push(...data);onN(rows.length);if(data.length<1000)break}
+  return rows}
+
+ // ---------- แปลงเป็นตาราง ----------
+ const cell=(v,txt)=>{if(v==null)return '""';if(typeof v==='object')v=JSON.stringify(v);v=String(v).replace(/"/g,'""');return txt&&/^\d+$/.test(v)&&v.length>=9?'"=""'+v+'"""':'"'+v+'"'};
+ const toCsv=(ds,rows)=>'\ufeff'+[ds.cols.map(c=>cell(c[0])).join(','),...rows.map(r=>ds.cols.map(c=>cell(c[1](r),c[2])).join(','))].join('\r\n');
+ const toAoa=(ds,rows)=>[ds.cols.map(c=>c[0]),...rows.map(r=>ds.cols.map(c=>{const v=c[1](r);return v==null?'':typeof v==='object'?JSON.stringify(v):v}))];
+ const saveBlob=(name,blob)=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)};
+ const safeSheet=(n,used)=>{let s=String(n).replace(/[\[\]:*?\/\\]/g,' ').trim().slice(0,28)||'Sheet',k=s,i=2;while(used.has(k))k=s+' '+(i++);used.add(k);return k};
+
+ // ---------- หน้าจอ ----------
+ const $x=id=>document.getElementById(id);
+ const say=t=>{const e=$x('x44log');if(e)e.textContent=t},bar=(v,m)=>{const e=$x('x44bar');if(e){e.max=m||1;e.value=v}};
+ const R=()=>({f:($x('x44f')||{}).value||'',t:($x('x44t')||{}).value||''});
+ const picked=()=>DS.filter(d=>{const c=$x('x44_'+d.id);return c&&c.checked});
+ const lockUi=on=>{X.busy=on;X.stop=false;['x44dl','x44cn'].forEach(i=>{const b=$x(i);if(b)b.disabled=on});const s=$x('x44st');if(s)s.style.display=on?'':'none'};
+ function setRange(k){
+  const d=new Date(),iso=x=>x.getFullYear()+'-'+p2(x.getMonth()+1)+'-'+p2(x.getDate());let f='',t='';
+  if(k==='today')f=t=iso(d);
+  else if(k==='7d'){const a=new Date(d.getTime()-6*864e5);f=iso(a);t=iso(d)}
+  else if(k==='month'){f=iso(new Date(d.getFullYear(),d.getMonth(),1));t=iso(d)}
+  else if(k==='lastm'){f=iso(new Date(d.getFullYear(),d.getMonth()-1,1));t=iso(new Date(d.getFullYear(),d.getMonth(),0))}
+  else if(k==='year'){f=iso(new Date(d.getFullYear(),0,1));t=iso(d)}
+  $x('x44f').value=f;$x('x44t').value=t;clearCounts()}
+ function clearCounts(){DS.forEach(d=>{const e=$x('x44n_'+d.id);if(e)e.textContent=''});$x('x44sum').textContent=''}
+
+ async function doCount(){
+  if(X.busy)return;const sel=picked();if(!sel.length)return say('ติ๊กเลือกข้อมูลที่ต้องการก่อน');
+  lockUi(true);let tot=0,kb=0;
+  try{for(const d of sel){say('กำลังนับ '+d.t+' ...');const n=await countOf(d,R());tot+=n;kb+=n*d.b/1024;$x('x44n_'+d.id).textContent=n.toLocaleString('th-TH')+' แถว'}
+   $x('x44sum').textContent='รวม '+tot.toLocaleString('th-TH')+' แถว · ข้อมูลที่จะโหลดประมาณ '+(kb<1024?Math.max(1,Math.round(kb))+' KB':(kb/1024).toFixed(1)+' MB');say('นับเสร็จ (การนับไม่โหลดข้อมูลจริง ไม่เปลือง Egress)')}
+  catch(e){say('❌ '+e.message)}finally{lockUi(false)}}
+
+ async function doExport(){
+  if(X.busy)return;const sel=picked();if(!sel.length)return say('ติ๊กเลือกข้อมูลที่ต้องการก่อน');
+  if(sel.some(d=>d.lock)&&!confirm('ไฟล์นี้จะมี "เลขบัตรประชาชนเต็ม" ของลูกค้า\nเก็บไฟล์ในที่ปลอดภัย ห้ามส่งต่อทาง LINE/อีเมล และลบเมื่อไม่ใช้แล้ว\n\nดำเนินการต่อไหม?'))return;
+  const fmt=(document.querySelector('input[name=x44fmt]:checked')||{}).value||'xlsx';
+  lockUi(true);PF=null;PD=null;
+  try{
+   if(sel.some(d=>d.pf))await profMap();if(sel.some(d=>d.prod))await prodMap();
+   const out=[];let i=0;
+   for(const d of sel){bar(i++,sel.length);say('กำลังโหลด '+d.t+' ...');
+    const rows=await fetchAll(d,R(),n=>say('กำลังโหลด '+d.t+' ... '+n.toLocaleString('th-TH')+' แถว'));out.push([d,rows])}
+   bar(sel.length,sel.length);say('กำลังสร้างไฟล์ ...');
+   const nm='mingkwan_export_'+stamp();let msg;
+   if(fmt==='csv'){
+    if(out.length===1){saveBlob(nm+'_'+out[0][0].id+'.csv',new Blob([toCsv(...out[0])],{type:'text/csv'}))}
+    else{if(!window.JSZip)await loadJs('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js');
+     const z=new JSZip();out.forEach(([d,r])=>z.file(d.id+'_'+d.tbl+'.csv',toCsv(d,r)));saveBlob(nm+'.zip',await z.generateAsync({type:'blob'}))}
+    msg='CSV'+(out.length>1?' (zip)':'')}
+   else{
+    if(!window.XLSX)await loadJs('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+    const wb=XLSX.utils.book_new(),used=new Set();
+    out.forEach(([d,r])=>{const ws=XLSX.utils.aoa_to_sheet(toAoa(d,r));
+     ws['!cols']=d.cols.map((c,k)=>{let w=String(c[0]).length+2;for(let j=0;j<Math.min(r.length,200);j++){const v=c[1](r[j]);const l=v==null?0:String(v).length;if(l>w)w=l}return{wch:Math.min(Math.max(w,8),45)}});
+     if(ws['!ref'])ws['!autofilter']={ref:ws['!ref']};
+     XLSX.utils.book_append_sheet(wb,ws,safeSheet(d.t,used))});
+    XLSX.writeFile(wb,nm+'.xlsx');msg='Excel'}
+   say('✅ ดาวน์โหลดแล้ว ('+msg+') · '+out.map(([d,r])=>d.t+' '+r.length.toLocaleString('th-TH')).join(' · '))}
+  catch(e){say('❌ '+(e.message||e))}finally{lockUi(false)}}
+
+ function inject(){
+  const el=$x('backup');if(!el||$x('x44'))return;
+  const rg=d=>(d.rng?'<span class="bg">📅 ตามช่วงวันที่</span>':'<span class="bg">ทั้งตาราง</span>')+(d.pcol?'<span class="bg">🏷 กรองสินค้าได้</span>':'');
+  el.insertAdjacentHTML('beforeend','<div class="card" id="x44"><b style="font-size:17px">📤 ส่งออกข้อมูลแบบเลือกได้ (CSV / Excel)</b>'
+   +'<div class="m" style="margin-top:4px">ติ๊กเลือกข้อมูลที่ต้องการ · <b>ไม่ดึงรูปภาพ</b> และดึงเฉพาะคอลัมน์ที่จำเป็น เพื่อไม่ให้การรับส่งข้อมูล (Egress) เพิ่ม</div>'
+   +'<div class="g44">'+DS.map(d=>'<label class="it"><input type="checkbox" id="x44_'+d.id+'"><span><b>'+d.ic+' '+d.t+'</b>'+rg(d)+(d.lock?'<span class="bg lock">🔒 ข้อมูลอ่อนไหว</span>':'')+'<small>'+d.d+'</small><span class="n" id="x44n_'+d.id+'"></span></span></label>').join('')+'</div>'
+   +'<div class="row" style="gap:8px;flex-wrap:wrap"><button type="button" id="x44all">เลือกทั้งหมด</button><button type="button" id="x44clr">ล้างที่เลือก</button></div>'
+   +'<div style="margin-top:12px"><b>📅 ช่วงวันที่</b> <span class="m">(ใช้กับรายการที่มีป้าย "ตามช่วงวันที่" · เว้นว่างทั้งคู่ = ทั้งหมด)</span>'
+   +'<div class="rg"><input type="date" id="x44f"> ถึง <input type="date" id="x44t"></div>'
+   +'<div class="rg chips"><button type="button" data-r="today">วันนี้</button><button type="button" data-r="7d">7 วัน</button><button type="button" data-r="month">เดือนนี้</button><button type="button" data-r="lastm">เดือนที่แล้ว</button><button type="button" data-r="year">ปีนี้</button><button type="button" data-r="all">ทั้งหมด</button></div></div>'
+   +'<div style="margin-top:12px"><b>🏷 เลือกสินค้า</b> <span class="m">(ไม่เลือก = ทุกสินค้า · ใช้กับรายการที่มีป้าย "🏷 กรองสินค้าได้")</span>'
+   +'<div class="rg"><button type="button" id="x44pl">📥 โหลดรายชื่อสินค้าจากระบบ</button><span class="m" id="x44ps">ทุกสินค้า</span></div>'
+   +'<div id="x44pb" style="display:none"><div class="rg"><input type="search" id="x44pq" placeholder="ค้นหาสินค้า เช่น ทองแดง" style="flex:1;min-width:160px"><button type="button" id="x44pa">เลือกที่แสดงทั้งหมด</button><button type="button" id="x44pc">ล้างการเลือก</button></div>'
+   +'<div id="x44pw" style="max-height:230px;overflow:auto;border:1px solid #8884;border-radius:10px;padding:6px"></div></div></div>'
+   +'<div class="fm" style="margin-top:10px"><b>รูปแบบไฟล์</b><div class="rg"><label><input type="radio" name="x44fmt" value="xlsx" checked> 📗 Excel (.xlsx) — 1 ชีตต่อ 1 ข้อมูล</label><label><input type="radio" name="x44fmt" value="csv"> 📄 CSV — เลือกหลายอย่างจะได้ไฟล์ zip</label></div></div>'
+   +'<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px"><button type="button" id="x44cn">🔢 นับจำนวนแถวก่อน</button><button type="button" class="bt-blue" id="x44dl" style="background:#10b981;color:#fff;border-color:#10b981">⬇ ดาวน์โหลด</button><button type="button" class="dan" id="x44st" style="display:none">⏹ หยุด</button></div>'
+   +'<div class="m" id="x44sum" style="margin-top:6px;font-weight:600"></div><progress id="x44bar" value="0" max="1" style="margin-top:6px"></progress><div class="m" id="x44log" style="margin-top:4px">พร้อมส่งออก</div>'
+   +'<div class="m" style="margin-top:8px">บิลรับซื้อ (หัวบิล) ไม่กรองตามสินค้า — ถ้าต้องการเฉพาะสินค้า ให้เลือก "รายการสินค้าในบิล" · ไม่รวม: รูปภาพ · บิลพัก/ตั๋วชั่งรถที่ยังค้าง (มีรูปฝังอยู่ในข้อมูล) · รหัสผ่าน · PIN แอดมิน · ในไฟล์ CSV เลขบัตร/รหัสยาวจะเขียนเป็น ="…" เพื่อให้ Excel ไม่ตัดเลข</div></div>');
+  $x('x44all').onclick=()=>DS.forEach(d=>$x('x44_'+d.id).checked=true);
+  $x('x44clr').onclick=()=>{DS.forEach(d=>$x('x44_'+d.id).checked=false);clearCounts()};
+  $x('x44').querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>setRange(b.dataset.r));
+  $x('x44f').onchange=$x('x44t').onchange=clearCounts;
+  $x('x44cn').onclick=doCount;$x('x44dl').onclick=doExport;$x('x44st').onclick=()=>{X.stop=true;say('กำลังหยุด ...')};
+  $x('x44pl').onclick=loadProducts;
+  $x('x44pq').oninput=paintProducts;
+  $x('x44pa').onclick=()=>{visibleProducts().forEach(p=>PS.add(p.id));paintProducts()};
+  $x('x44pc').onclick=()=>{PS.clear();paintProducts()};
+  $x('x44pw').addEventListener('change',e=>{const c=e.target.closest('input[data-p]');if(!c)return;c.checked?PS.add(c.dataset.p):PS.delete(c.dataset.p);psTxt();clearCounts()});
+  setRange('month')}
+ // ---------- เลือกสินค้า ----------
+ const visibleProducts=()=>{const q=(($x('x44pq')||{}).value||'').trim().toLowerCase();return (PL||[]).filter(p=>!q||(p.name+' '+p.code+' '+(p.category||'')).toLowerCase().includes(q))};
+ function psTxt(){const e=$x('x44ps');if(!e)return;e.innerHTML=PS.size?'เลือกแล้ว <b>'+PS.size+'</b> สินค้า: '+escH((PL||[]).filter(p=>PS.has(p.id)).slice(0,4).map(p=>p.name).join(', ')+(PS.size>4?' ...':'')):'ทุกสินค้า'}
+ function paintProducts(){const w=$x('x44pw');if(!w||!PL)return;const v=visibleProducts();
+  w.innerHTML=v.length?v.map(p=>'<label style="display:flex;gap:8px;align-items:center;padding:4px 6px;cursor:pointer"><input type="checkbox" data-p="'+p.id+'"'+(PS.has(p.id)?' checked':'')+'><span>'+escH(p.name)+(p.category?' <span class="m">· '+escH(p.category)+'</span>':'')+(p.active?'':' <span class="m">(ปิดใช้งาน)</span>')+'</span></label>').join(''):'<div class="m" style="padding:8px">ไม่พบสินค้า</div>';
+  psTxt();clearCounts()}
+ async function loadProducts(){
+  const b=$x('x44pl');b.disabled=true;b.textContent='กำลังอ่านรายชื่อสินค้า ...';
+  try{const{data,error}=await sb.from('products').select('id,code,name,category,active').order('name');if(error)throw new Error(error.message);
+   PL=data;$x('x44pb').style.display='';b.textContent='🔄 โหลดรายชื่อสินค้าใหม่ ('+data.length+' รายการ)';paintProducts()}
+  catch(e){b.textContent='📥 โหลดรายชื่อสินค้าจากระบบ';say('❌ อ่านรายชื่อสินค้าไม่ได้: '+e.message)}finally{b.disabled=false}}
+ const rb0=window.rBackup;
+ if(typeof rb0==='function')window.rBackup=function(){const r=rb0.apply(this,arguments);try{inject()}catch(e){console.warn('[r44]',e)}return r};
+})();
+</script>
+
+
 <script>  
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
