@@ -3901,6 +3901,22 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
 #x44 .fm label{margin-right:16px;cursor:pointer}
 #x44 progress{width:100%;height:12px}
 </style>
+<style>
+/* ===== r44 add-on: ส่งออกข้อมูลแบบเลือกได้ (CSV / Excel) ในเมนู "สำรองข้อมูล" ===== */
+#x44 .g44{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;margin:10px 0}
+#x44 .it{display:flex;gap:8px;align-items:flex-start;padding:9px 10px;border:1px solid #8884;border-radius:10px;cursor:pointer;background:var(--c2,transparent)}
+#x44 .it:has(input:checked){border-color:#10b981;background:#10b98115}
+#x44 .it input{margin-top:3px;transform:scale(1.2)}
+#x44 .it b{font-size:15px}#x44 .it small{display:block;opacity:.7;font-size:12px;margin-top:2px}
+#x44 .it .n{font-size:12px;color:#0f766e;font-weight:600}
+#x44 .bg{display:inline-block;font-size:11px;padding:0 6px;border-radius:999px;background:#8883;margin-left:4px;font-weight:600}
+#x44 .bg.lock{background:#fde8e8;color:#991b1b}
+#x44 .rg{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
+#x44 .rg input[type=date]{padding:6px 8px}
+#x44 .chips button{padding:4px 10px;font-size:13px;border-radius:999px}
+#x44 .fm label{margin-right:16px;cursor:pointer}
+#x44 progress{width:100%;height:12px}
+</style>
 <script>
 // ===== r44 add-on: การ์ด "📤 ส่งออกข้อมูลแบบเลือกได้" ในเมนู 💾 สำรองข้อมูล (แอดมินเท่านั้น) =====
 // ดึงเฉพาะข้อมูลตัวอักษร/ตัวเลข ไม่ดึงรูปและไม่ดึงข้อมูลที่ฝังรูป (บิลพัก/ตั๋วชั่งรถที่ค้าง) | เลือกเฉพาะคอลัมน์ที่ใช้ → ประหยัด Egress
@@ -3985,7 +4001,7 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
  const say=t=>{const e=$x('x44log');if(e)e.textContent=t},bar=(v,m)=>{const e=$x('x44bar');if(e){e.max=m||1;e.value=v}};
  const R=()=>({f:($x('x44f')||{}).value||'',t:($x('x44t')||{}).value||''});
  const picked=()=>DS.filter(d=>{const c=$x('x44_'+d.id);return c&&c.checked});
- const lockUi=on=>{X.busy=on;X.stop=false;['x44dl','x44cn'].forEach(i=>{const b=$x(i);if(b)b.disabled=on});const s=$x('x44st');if(s)s.style.display=on?'':'none'};
+ const lockUi=on=>{X.busy=on;X.stop=false;['x44dl','x44cn','x44ax','x44ac'].forEach(i=>{const b=$x(i);if(b)b.disabled=on});const s=$x('x44st');if(s)s.style.display=on?'':'none'};
  function setRange(k){
   const d=new Date(),iso=x=>x.getFullYear()+'-'+p2(x.getMonth()+1)+'-'+p2(x.getDate());let f='',t='';
   if(k==='today')f=t=iso(d);
@@ -4003,10 +4019,13 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
    $x('x44sum').textContent='รวม '+tot.toLocaleString('th-TH')+' แถว · ข้อมูลที่จะโหลดประมาณ '+(kb<1024?Math.max(1,Math.round(kb))+' KB':(kb/1024).toFixed(1)+' MB');say('นับเสร็จ (การนับไม่โหลดข้อมูลจริง ไม่เปลือง Egress)')}
   catch(e){say('❌ '+e.message)}finally{lockUi(false)}}
 
- async function doExport(){
-  if(X.busy)return;const sel=picked();if(!sel.length)return say('ติ๊กเลือกข้อมูลที่ต้องการก่อน');
+ async function doExport(all,fmtX){
+  if(X.busy)return;
+  // all=true: ดึงทั้งฐานเป็นก้อนเดียว (ทุกชุดข้อมูล ยกเว้นข้อมูลบัตรถ้าไม่ติ๊ก) ใช้ช่วงวันที่/ตัวกรองสินค้าเดียวกัน
+  const sel=all?DS.filter(d=>!d.lock||($x('x44wid')&&$x('x44wid').checked)):picked();
+  if(!sel.length)return say('ติ๊กเลือกข้อมูลที่ต้องการก่อน');
   if(sel.some(d=>d.lock)&&!confirm('ไฟล์นี้จะมี "เลขบัตรประชาชนเต็ม" ของลูกค้า\nเก็บไฟล์ในที่ปลอดภัย ห้ามส่งต่อทาง LINE/อีเมล และลบเมื่อไม่ใช้แล้ว\n\nดำเนินการต่อไหม?'))return;
-  const fmt=(document.querySelector('input[name=x44fmt]:checked')||{}).value||'xlsx';
+  const fmt=fmtX||(document.querySelector('input[name=x44fmt]:checked')||{}).value||'xlsx';
   lockUi(true);PF=null;PD=null;
   try{
    if(sel.some(d=>d.pf))await profMap();if(sel.some(d=>d.prod))await prodMap();
@@ -4014,9 +4033,9 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
    for(const d of sel){bar(i++,sel.length);say('กำลังโหลด '+d.t+' ...');
     const rows=await fetchAll(d,R(),n=>say('กำลังโหลด '+d.t+' ... '+n.toLocaleString('th-TH')+' แถว'));out.push([d,rows])}
    bar(sel.length,sel.length);say('กำลังสร้างไฟล์ ...');
-   const nm='mingkwan_export_'+stamp();let msg;
+   const nm='mingkwan_'+(all?'full_':'export_')+stamp();let msg;
    if(fmt==='csv'){
-    if(out.length===1){saveBlob(nm+'_'+out[0][0].id+'.csv',new Blob([toCsv(...out[0])],{type:'text/csv'}))}
+    if(out.length===1&&!all){saveBlob(nm+'_'+out[0][0].id+'.csv',new Blob([toCsv(...out[0])],{type:'text/csv'}))}
     else{if(!window.JSZip)await loadJs('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js');
      const z=new JSZip();out.forEach(([d,r])=>z.file(d.id+'_'+d.tbl+'.csv',toCsv(d,r)));saveBlob(nm+'.zip',await z.generateAsync({type:'blob'}))}
     msg='CSV'+(out.length>1?' (zip)':'')}
@@ -4047,13 +4066,17 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
    +'<div id="x44pw" style="max-height:230px;overflow:auto;border:1px solid #8884;border-radius:10px;padding:6px"></div></div></div>'
    +'<div class="fm" style="margin-top:10px"><b>รูปแบบไฟล์</b><div class="rg"><label><input type="radio" name="x44fmt" value="xlsx" checked> 📗 Excel (.xlsx) — 1 ชีตต่อ 1 ข้อมูล</label><label><input type="radio" name="x44fmt" value="csv"> 📄 CSV — เลือกหลายอย่างจะได้ไฟล์ zip</label></div></div>'
    +'<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px"><button type="button" id="x44cn">🔢 นับจำนวนแถวก่อน</button><button type="button" class="bt-blue" id="x44dl" style="background:#10b981;color:#fff;border-color:#10b981">⬇ ดาวน์โหลด</button><button type="button" class="dan" id="x44st" style="display:none">⏹ หยุด</button></div>'
+   +'<div style="margin-top:14px;padding:10px;border:2px dashed #10b981;border-radius:12px"><b>📦 ดึงทั้งฐานเป็น 1 ก้อน</b> <span class="m">ทุกข้อมูลข้างบนรวมกันในไฟล์เดียว ตามช่วงวันที่ที่ตั้งไว้ (ไม่ต้องติ๊ก) · ไม่มีรูป</span>'
+   +'<div class="rg"><label style="cursor:pointer"><input type="checkbox" id="x44wid"> รวมข้อมูลบัตรประชาชน 🔒 (เลขบัตรเต็ม)</label></div>'
+   +'<div class="row" style="gap:8px;flex-wrap:wrap"><button type="button" id="x44ax" style="background:#16a34a;color:#fff;border-color:#16a34a">📗 ทั้งฐาน → Excel (1 ไฟล์ หลายชีต)</button><button type="button" id="x44ac">📄 ทั้งฐาน → CSV (1 ไฟล์ zip)</button></div></div>'
    +'<div class="m" id="x44sum" style="margin-top:6px;font-weight:600"></div><progress id="x44bar" value="0" max="1" style="margin-top:6px"></progress><div class="m" id="x44log" style="margin-top:4px">พร้อมส่งออก</div>'
    +'<div class="m" style="margin-top:8px">บิลรับซื้อ (หัวบิล) ไม่กรองตามสินค้า — ถ้าต้องการเฉพาะสินค้า ให้เลือก "รายการสินค้าในบิล" · ไม่รวม: รูปภาพ · บิลพัก/ตั๋วชั่งรถที่ยังค้าง (มีรูปฝังอยู่ในข้อมูล) · รหัสผ่าน · PIN แอดมิน · ในไฟล์ CSV เลขบัตร/รหัสยาวจะเขียนเป็น ="…" เพื่อให้ Excel ไม่ตัดเลข</div></div>');
   $x('x44all').onclick=()=>DS.forEach(d=>$x('x44_'+d.id).checked=true);
   $x('x44clr').onclick=()=>{DS.forEach(d=>$x('x44_'+d.id).checked=false);clearCounts()};
   $x('x44').querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>setRange(b.dataset.r));
   $x('x44f').onchange=$x('x44t').onchange=clearCounts;
-  $x('x44cn').onclick=doCount;$x('x44dl').onclick=doExport;$x('x44st').onclick=()=>{X.stop=true;say('กำลังหยุด ...')};
+  $x('x44cn').onclick=doCount;$x('x44dl').onclick=()=>doExport();
+  $x('x44ax').onclick=()=>doExport(true,'xlsx');$x('x44ac').onclick=()=>doExport(true,'csv');$x('x44st').onclick=()=>{X.stop=true;say('กำลังหยุด ...')};
   $x('x44pl').onclick=loadProducts;
   $x('x44pq').oninput=paintProducts;
   $x('x44pa').onclick=()=>{visibleProducts().forEach(p=>PS.add(p.id));paintProducts()};
