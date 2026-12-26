@@ -4099,6 +4099,122 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
 })();
 </script>
 
+ <style>
+/* ===== r45 add-on: รูปสินค้า (ไม่บังคับ) บนปุ่มสินค้า ===== */
+.pb.pbimg{padding:0!important;overflow:hidden;display:flex;flex-direction:column;align-items:stretch;min-height:0}
+.pb.pbimg>img{width:100%;height:78px;object-fit:cover;display:block;background:#0001}
+.pb.pbimg>.pbt{padding:6px 6px 8px;text-align:center;line-height:1.25}
+#im45{margin-top:10px;padding-top:10px;border-top:1px dashed #8886}
+#im45 .r{display:flex;gap:14px;align-items:flex-start;margin-top:6px}
+#im45 .pv{width:132px;flex:0 0 132px}
+#im45 .pv .pb{pointer-events:none;width:100%;min-height:68px;border:1px solid #0002;border-radius:10px;font-weight:600;color:#2b2b2b;padding:10px 6px;text-align:center}
+#im45 .bt{display:flex;flex-direction:column;gap:8px;flex:1}
+#im45 .bt button{padding:9px 12px;border-radius:9px;text-align:left}
+#im45 .m{font-size:12px;opacity:.7}
+.im45th{width:44px;height:44px;padding:0;border-radius:8px;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:20px;border:1px dashed #8886;background:transparent}
+.im45th img{width:100%;height:100%;object-fit:cover;display:block}
+</style>
+<script>
+// ===== r45 add-on: รูปสินค้าบนปุ่มหน้าชั่ง =====
+// - ใส่รูปได้ที่ "✏️ แก้ไขสินค้า" (ถ่าย/เลือกรูป → ย่อเหลือ ~320px เก็บใน Storage) | ไม่ใส่รูป = ปุ่มสีเหมือนเดิม
+// - รูปผูกกับสินค้าในฐานข้อมูล: ทุกเครื่อง/มือถือผู้ชั่งเห็นเหมือนกัน แม้ออก-เข้าระบบ
+// - ประหยัด Egress: รูปเล็ก ~15–25 KB, ลิงก์มีเลขรุ่น (?v=) เบราว์เซอร์จำไว้ 1 ปี โหลดครั้งเดียวต่อรูป, ไม่ฝังรูปในข้อมูลสินค้า
+// - ต้องรัน product_images.sql ก่อน (ครั้งเดียว) | วางต่อท้าย r44 | ลบก้อนนี้ = กลับเป็นเหมือนเดิม
+(function(){
+ if(window.__mk45)return;window.__mk45=1;
+ const BK='product-images',SZ=320,IMG={};let last=0,busy=false;
+ const escH=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ const urlOf=(id,v)=>sb.storage.from(BK).getPublicUrl(id+'.jpg').data.publicUrl+'?v='+v;
+
+ // ---------- อ่านว่าสินค้าไหนมีรูป (ดึงเฉพาะแถวที่มีรูป ขนาดเล็กมาก) ----------
+ async function loadImgs(force){
+  if(busy||(!force&&Date.now()-last<20000))return;busy=true;
+  try{const{data,error}=await sb.from('products').select('id,image_v').not('image_v','is',null);
+   if(error){return}   // ยังไม่ได้รัน product_images.sql → ไม่มีรูป แสดงแบบเดิม
+   Object.keys(IMG).forEach(k=>delete IMG[k]);(data||[]).forEach(r=>{IMG[r.id]={v:r.image_v,url:urlOf(r.id,r.image_v)}});last=Date.now()}
+  catch(e){console.warn('[r45]',e)}finally{busy=false}}
+
+ // ---------- ใส่รูปบนปุ่มสินค้า ----------
+ function paintTiles(){
+  const g=document.getElementById('grid');if(!g)return;
+  g.querySelectorAll('button.pb').forEach(b=>{
+   if(b.dataset.im45)return;const m=/openW\('([^']+)'\)/.exec(b.getAttribute('onclick')||''),im=m&&IMG[m[1]];if(!im)return;
+   b.dataset.im45=1;
+   const t=document.createElement('span');t.className='pbt';while(b.firstChild)t.appendChild(b.firstChild);
+   const img=document.createElement('img');img.alt='';img.loading='lazy';img.decoding='async';img.src=im.url;
+   img.onerror=()=>{img.remove();while(t.firstChild)b.appendChild(t.firstChild);t.remove();b.classList.remove('pbimg')};   // โหลดรูปไม่ได้ → กลับเป็นปุ่มเดิม
+   b.classList.add('pbimg');b.appendChild(img);b.appendChild(t)})}
+ const g0=document.getElementById('grid');
+ if(g0)new MutationObserver(()=>{try{paintTiles()}catch(e){}}).observe(g0,{childList:true});
+ const rp=window.renderPos;if(typeof rp==='function')window.renderPos=function(){const r=rp.apply(this,arguments);try{paintTiles()}catch(e){}return r};
+ const la=window.loadAll;if(typeof la==='function')window.loadAll=async function(){const r=await la.apply(this,arguments);try{await loadImgs();paintTiles()}catch(e){}return r};
+ setTimeout(()=>{if(typeof ME!=='undefined'&&ME)loadImgs().then(paintTiles)},2500);
+
+ // ---------- ย่อรูป: ครอบกลางเป็นสี่เหลี่ยม 320x320 JPEG ----------
+ function shrink(file){return new Promise((ok,no)=>{
+  const u=URL.createObjectURL(file),im=new Image();
+  im.onload=()=>{try{const s=Math.min(im.naturalWidth,im.naturalHeight),c=document.createElement('canvas');c.width=c.height=SZ;
+    const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,SZ,SZ);x.drawImage(im,(im.naturalWidth-s)/2,(im.naturalHeight-s)/2,s,s,0,0,SZ,SZ);
+    c.toBlob(b=>{URL.revokeObjectURL(u);b?ok(b):no(new Error('ย่อรูปไม่ได้'))},'image/jpeg',.8)}catch(e){no(e)}};
+  im.onerror=()=>{URL.revokeObjectURL(u);no(new Error('เปิดไฟล์รูปไม่ได้'))};im.src=u})}
+
+ const HINT='ยังไม่ได้รัน product_images.sql ใน Supabase (ครั้งเดียว)';
+ async function applyImage(id,st){
+  if(st.del){
+   const a=await sb.storage.from(BK).remove([id+'.jpg']);if(a.error&&!/not found/i.test(a.error.message))throw new Error(a.error.message);
+   const b=await sb.from('products').update({image_v:null}).eq('id',id);if(b.error)throw new Error(/image_v/.test(b.error.message)?HINT:b.error.message);delete IMG[id];return}
+  const v=Date.now();
+  const a=await sb.storage.from(BK).upload(id+'.jpg',st.blob,{upsert:true,contentType:'image/jpeg',cacheControl:'31536000'});
+  if(a.error)throw new Error(/bucket/i.test(a.error.message)?HINT:a.error.message);
+  const b=await sb.from('products').update({image_v:v}).eq('id',id);if(b.error)throw new Error(/image_v/.test(b.error.message)?HINT:b.error.message);
+  IMG[id]={v,url:urlOf(id,v)}}
+
+ // ---------- ส่วนรูปในหน้าต่าง "✏️ แก้ไขสินค้า" ----------
+ function decorate(id){
+  const d=[...document.querySelectorAll('dialog')].pop();if(!d||!d.querySelector('#ep1')||d.querySelector('#im45'))return;
+  const save=d.querySelector('.s'),btnRow=save&&save.parentElement;if(!btnRow)return;
+  const st={blob:null,del:false,pv:null};
+  const sec=document.createElement('div');sec.id='im45';
+  sec.innerHTML='<b>🖼 รูปสินค้า</b> <span class="m">(ไม่บังคับ)</span><div class="r"><div class="pv" id="im45pv"></div><div class="bt">'
+   +'<button type="button" id="im45pick">📷 ถ่าย / เลือกรูป</button><button type="button" id="im45del">🗑 เอารูปออก (กลับเป็นปุ่มสี)</button>'
+   +'<div class="m">ไม่ใส่รูป = แสดงเป็นปุ่มสีเหมือนเดิม · ระบบย่อรูปให้อัตโนมัติ · รูปจะบันทึกเมื่อกด "💾 บันทึก"</div></div></div><input type="file" accept="image/*" hidden id="im45f">';
+  btnRow.parentElement.insertBefore(sec,btnRow);
+  const g=x=>d.querySelector('#'+x);
+  const cur=()=>st.del?null:st.pv||(IMG[id]&&IMG[id].url)||null;
+  function draw(){   // ตัวอย่างปุ่มที่จะเห็นหน้าชั่ง
+   const src=cur(),name=g('ep2').value.trim()||'ชื่อสินค้า',price=+g('ep5').value||0,col=g('ep4').value||'#e9ecef';
+   g('im45pv').innerHTML='<button type="button" class="pb'+(src?' pbimg':'')+'" style="background:'+escH(col)+'">'+(src?'<img alt="" src="'+escH(src)+'"><span class="pbt">':'')+escH(name)+'<br><small>฿'+price.toFixed(2)+'/กก.</small>'+(src?'</span>':'')+'</button>';
+   g('im45del').style.display=src?'':'none'}
+  ['ep2','ep4','ep5'].forEach(k=>{const e=g(k);if(e)e.addEventListener('input',draw)});
+  g('im45pick').onclick=()=>g('im45f').click();
+  g('im45f').onchange=async e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;
+   try{st.blob=await shrink(f);st.del=false;if(st.pv)URL.revokeObjectURL(st.pv);st.pv=URL.createObjectURL(st.blob);draw()}catch(er){toast('ใช้รูปนี้ไม่ได้: '+er.message,6000)}};
+  g('im45del').onclick=()=>{st.blob=null;if(st.pv){URL.revokeObjectURL(st.pv);st.pv=null}st.del=!!(IMG[id]);draw()};
+  draw();
+  // ผูกการอัปโหลดเข้ากับปุ่ม 💾 บันทึก เดิม
+  const o=save.onclick;
+  save.onclick=async function(ev){
+   if(st.blob||st.del){save.disabled=true;const t=save.textContent;save.textContent='กำลังบันทึกรูป…';
+    try{await applyImage(id,st)}catch(e){save.disabled=false;save.textContent=t;return toast('บันทึกรูปไม่สำเร็จ: '+e.message,9000)}}
+   return o?o.call(this,ev):undefined}}
+ const ep=window.editProd;if(typeof ep==='function')window.editProd=function(id){const r=ep.apply(this,arguments);try{decorate(id)}catch(e){console.warn('[r45]',e)}return r};
+
+ // ---------- หน้า "สินค้า/ราคา": ช่องรูปเล็ก กดเพื่อเปิดหน้าแก้ไข ----------
+ const thHtml=id=>IMG[id]?'<img alt="" src="'+escH(IMG[id].url)+'">':'📷';
+ function thumbs(){
+  const t=document.querySelector('#prod table');if(!t)return;
+  if(t.dataset.im45){t.querySelectorAll('.im45th').forEach(b=>{b.innerHTML=thHtml(b.dataset.id)});return}   // ตารางนี้ใส่ช่องรูปแล้ว: แค่รีเฟรชรูป
+  t.dataset.im45=1;
+  t.querySelectorAll('tr').forEach((tr,i)=>{
+   if(i===0){tr.insertAdjacentHTML('afterbegin','<th>รูป</th>');return}
+   const m=/setProdF\('([^']+)'/.exec(tr.innerHTML);if(!m)return;const id=m[1];
+   const td=document.createElement('td');td.innerHTML='<button type="button" class="im45th" title="ใส่/เปลี่ยนรูปสินค้า" data-id="'+id+'">'+thHtml(id)+'</button>';
+   td.firstChild.onclick=()=>window.editProd(id);tr.insertBefore(td,tr.firstChild)})}
+ const rpd=window.rProd;
+ if(typeof rpd==='function')window.rProd=function(){const r=rpd.apply(this,arguments);try{thumbs();loadImgs().then(thumbs)}catch(e){}return r};
+})();
+</script>
+
 
 <script>  
 if ('serviceWorker' in navigator) {
