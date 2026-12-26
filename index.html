@@ -4114,9 +4114,33 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
 .im45th{width:44px;height:44px;padding:0;border-radius:8px;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:20px;border:1px dashed #8886;background:transparent}
 .im45th img{width:100%;height:100%;object-fit:cover;display:block}
 </style>
+<style>
+/* ===== r45 add-on: รูปสินค้า (ไม่บังคับ) บนปุ่มสินค้า ===== */
+.pb.pbimg{padding:0!important;overflow:hidden;display:flex;flex-direction:column;align-items:stretch;min-height:0}
+.pb.pbimg>img{width:100%;aspect-ratio:4/3;height:auto;object-fit:cover;display:block;background:#0001}
+.pb.pbimg>.pbt{padding:8px 6px 10px;text-align:center;line-height:1.25;font-size:15px}
+#grid.has45{grid-template-columns:repeat(auto-fill,minmax(168px,1fr))!important}
+#im45{margin-top:10px;padding-top:10px;border-top:1px dashed #8886}
+#im45 .pv{width:168px;margin:8px auto 0}
+#im45 .pv .pb{pointer-events:none;width:100%;min-height:68px;border:1px solid #0002;border-radius:10px;font-weight:600;color:#2b2b2b;padding:10px 6px;text-align:center}
+#im45 .pv .pb.pbimg{padding:0}
+#im45 .bt{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+#im45 .bt button{padding:9px 12px;border-radius:9px;flex:1 1 150px}
+#im45 .m{font-size:12px;opacity:.7}
+#im45 .cr{margin-top:10px}
+#im45 .fr{position:relative;width:100%;max-width:320px;margin:6px auto 0;aspect-ratio:4/3;border-radius:10px;overflow:hidden;background:#222;touch-action:none;cursor:grab}
+#im45 .fr:active{cursor:grabbing}
+#im45 .fr canvas{width:100%;height:100%;display:block}
+#im45 .fr .gd{position:absolute;inset:0;pointer-events:none;background:linear-gradient(#fff5,#fff5) 33.3% 0/1px 100% no-repeat,linear-gradient(#fff5,#fff5) 66.6% 0/1px 100% no-repeat,linear-gradient(#fff5,#fff5) 0 33.3%/100% 1px no-repeat,linear-gradient(#fff5,#fff5) 0 66.6%/100% 1px no-repeat;box-shadow:inset 0 0 0 2px #fff8}
+#im45 .zr{display:flex;gap:8px;align-items:center;max-width:320px;margin:8px auto 0}
+#im45 .zr input[type=range]{flex:1;padding:0}
+#im45 .zr button{padding:6px 12px;border-radius:8px}
+.im45th{width:44px;height:44px;padding:0;border-radius:8px;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:20px;border:1px dashed #8886;background:transparent}
+.im45th img{width:100%;height:100%;object-fit:cover;display:block}
+</style>
 <script>
 // ===== r45 add-on: รูปสินค้าบนปุ่มหน้าชั่ง =====
-// - ใส่รูปได้ที่ "✏️ แก้ไขสินค้า" (ถ่าย/เลือกรูป → ย่อเหลือ ~320px เก็บใน Storage) | ไม่ใส่รูป = ปุ่มสีเหมือนเดิม
+// - ใส่รูปได้ที่ "✏️ แก้ไขสินค้า" (ถ่าย/เลือกรูป → ครอบ/ซูมเองได้ ย่อเหลือ 400x300 เก็บใน Storage) | ไม่ใส่รูป = ปุ่มสีเหมือนเดิม
 // - รูปผูกกับสินค้าในฐานข้อมูล: ทุกเครื่อง/มือถือผู้ชั่งเห็นเหมือนกัน แม้ออก-เข้าระบบ
 // - ประหยัด Egress: รูปเล็ก ~15–25 KB, ลิงก์มีเลขรุ่น (?v=) เบราว์เซอร์จำไว้ 1 ปี โหลดครั้งเดียวต่อรูป, ไม่ฝังรูปในข้อมูลสินค้า
 // - ต้องรัน product_images.sql ก่อน (ครั้งเดียว) | วางต่อท้าย r44 | ลบก้อนนี้ = กลับเป็นเหมือนเดิม
@@ -4143,20 +4167,18 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
    const t=document.createElement('span');t.className='pbt';while(b.firstChild)t.appendChild(b.firstChild);
    const img=document.createElement('img');img.alt='';img.loading='lazy';img.decoding='async';img.src=im.url;
    img.onerror=()=>{img.remove();while(t.firstChild)b.appendChild(t.firstChild);t.remove();b.classList.remove('pbimg')};   // โหลดรูปไม่ได้ → กลับเป็นปุ่มเดิม
-   b.classList.add('pbimg');b.appendChild(img);b.appendChild(t)})}
+   b.classList.add('pbimg');b.appendChild(img);b.appendChild(t)});
+  g.classList.toggle('has45',!!g.querySelector('button.pb.pbimg'))}
  const g0=document.getElementById('grid');
  if(g0)new MutationObserver(()=>{try{paintTiles()}catch(e){}}).observe(g0,{childList:true});
  const rp=window.renderPos;if(typeof rp==='function')window.renderPos=function(){const r=rp.apply(this,arguments);try{paintTiles()}catch(e){}return r};
  const la=window.loadAll;if(typeof la==='function')window.loadAll=async function(){const r=await la.apply(this,arguments);try{await loadImgs();paintTiles()}catch(e){}return r};
  setTimeout(()=>{if(typeof ME!=='undefined'&&ME)loadImgs().then(paintTiles)},2500);
 
- // ---------- ย่อรูป: ครอบกลางเป็นสี่เหลี่ยม 320x320 JPEG ----------
- function shrink(file){return new Promise((ok,no)=>{
-  const u=URL.createObjectURL(file),im=new Image();
-  im.onload=()=>{try{const s=Math.min(im.naturalWidth,im.naturalHeight),c=document.createElement('canvas');c.width=c.height=SZ;
-    const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,SZ,SZ);x.drawImage(im,(im.naturalWidth-s)/2,(im.naturalHeight-s)/2,s,s,0,0,SZ,SZ);
-    c.toBlob(b=>{URL.revokeObjectURL(u);b?ok(b):no(new Error('ย่อรูปไม่ได้'))},'image/jpeg',.8)}catch(e){no(e)}};
-  im.onerror=()=>{URL.revokeObjectURL(u);no(new Error('เปิดไฟล์รูปไม่ได้'))};im.src=u})}
+ // ---------- ตัวครอบรูป (เลื่อน/ซูมได้ ก่อนบันทึก) ----------
+ const CW=400,CH=300;   // สัดส่วน 4:3 เท่ากับรูปบนปุ่มสินค้า
+ function loadImg(file){return new Promise((ok,no)=>{const u=URL.createObjectURL(file),im=new Image();
+  im.onload=()=>{URL.revokeObjectURL(u);ok(im)};im.onerror=()=>{URL.revokeObjectURL(u);no(new Error('เปิดไฟล์รูปไม่ได้'))};im.src=u})}
 
  const HINT='ยังไม่ได้รัน product_images.sql ใน Supabase (ครั้งเดียว)';
  async function applyImage(id,st){
@@ -4173,29 +4195,57 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
  function decorate(id){
   const d=[...document.querySelectorAll('dialog')].pop();if(!d||!d.querySelector('#ep1')||d.querySelector('#im45'))return;
   const save=d.querySelector('.s'),btnRow=save&&save.parentElement;if(!btnRow)return;
-  const st={blob:null,del:false,pv:null};
+  d.style.maxWidth='560px';
+  const st={blob:null,del:false,im:null,z:1,ox:0,oy:0,pv:null};
   const sec=document.createElement('div');sec.id='im45';
-  sec.innerHTML='<b>🖼 รูปสินค้า</b> <span class="m">(ไม่บังคับ)</span><div class="r"><div class="pv" id="im45pv"></div><div class="bt">'
-   +'<button type="button" id="im45pick">📷 ถ่าย / เลือกรูป</button><button type="button" id="im45del">🗑 เอารูปออก (กลับเป็นปุ่มสี)</button>'
-   +'<div class="m">ไม่ใส่รูป = แสดงเป็นปุ่มสีเหมือนเดิม · ระบบย่อรูปให้อัตโนมัติ · รูปจะบันทึกเมื่อกด "💾 บันทึก"</div></div></div><input type="file" accept="image/*" hidden id="im45f">';
+  sec.innerHTML='<b>🖼 รูปสินค้า</b> <span class="m">(ไม่บังคับ · ไม่ใส่รูป = ปุ่มสีเหมือนเดิม)</span>'
+   +'<div class="cr" id="im45cr" style="display:none"><div class="m" style="text-align:center">ลากรูปเพื่อเลื่อน · ใช้แถบ/สองนิ้ว/ล้อเมาส์เพื่อซูม</div>'
+   +'<div class="fr" id="im45fr"><canvas id="im45cv" width="'+CW+'" height="'+CH+'"></canvas><div class="gd"></div></div>'
+   +'<div class="zr"><button type="button" id="im45zm">−</button><input type="range" id="im45z" min="1" max="4" step="0.01" value="1"><button type="button" id="im45zp">+</button><button type="button" id="im45zr">รีเซ็ต</button></div></div>'
+   +'<div class="m" style="text-align:center;margin-top:10px">ตัวอย่างปุ่มที่จะเห็นหน้าชั่ง</div><div class="pv" id="im45pv"></div>'
+   +'<div class="bt"><button type="button" id="im45pick">📷 ถ่าย / เลือกรูป</button><button type="button" id="im45del">🗑 เอารูปออก (กลับเป็นปุ่มสี)</button></div>'
+   +'<div class="m" style="margin-top:6px">รูปจะถูกบันทึกเมื่อกด "💾 บันทึก" ด้านล่าง (ยกเลิก = ไม่เปลี่ยนอะไร)</div><input type="file" accept="image/*" hidden id="im45f">';
   btnRow.parentElement.insertBefore(sec,btnRow);
-  const g=x=>d.querySelector('#'+x);
-  const cur=()=>st.del?null:st.pv||(IMG[id]&&IMG[id].url)||null;
-  function draw(){   // ตัวอย่างปุ่มที่จะเห็นหน้าชั่ง
+  const g=x=>d.querySelector('#'+x),cv=g('im45cv'),cx=cv.getContext('2d');
+  // --- วาดรูปลงกรอบ ---
+  const cover=()=>Math.max(CW/st.im.naturalWidth,CH/st.im.naturalHeight)*st.z;
+  function clamp(){const s=cover(),mx=Math.max(0,(st.im.naturalWidth*s-CW)/2),my=Math.max(0,(st.im.naturalHeight*s-CH)/2);st.ox=Math.min(mx,Math.max(-mx,st.ox));st.oy=Math.min(my,Math.max(-my,st.oy))}
+  let raf=0;
+  function paint(){if(!st.im)return;clamp();const s=cover(),w=st.im.naturalWidth*s,h=st.im.naturalHeight*s;
+   cx.fillStyle='#fff';cx.fillRect(0,0,CW,CH);cx.drawImage(st.im,CW/2+st.ox-w/2,CH/2+st.oy-h/2,w,h);
+   if(!raf)raf=requestAnimationFrame(()=>{raf=0;try{st.pv=cv.toDataURL('image/jpeg',.7)}catch(e){}draw()})}
+  const setZ=z=>{st.z=Math.min(4,Math.max(1,z));g('im45z').value=st.z;paint()};
+  // --- ตัวอย่างปุ่ม ---
+  const cur=()=>st.del?null:(st.im?st.pv:(IMG[id]&&IMG[id].url))||null;
+  function draw(){
    const src=cur(),name=g('ep2').value.trim()||'ชื่อสินค้า',price=+g('ep5').value||0,col=g('ep4').value||'#e9ecef';
    g('im45pv').innerHTML='<button type="button" class="pb'+(src?' pbimg':'')+'" style="background:'+escH(col)+'">'+(src?'<img alt="" src="'+escH(src)+'"><span class="pbt">':'')+escH(name)+'<br><small>฿'+price.toFixed(2)+'/กก.</small>'+(src?'</span>':'')+'</button>';
-   g('im45del').style.display=src?'':'none'}
+   g('im45del').style.display=(src||IMG[id])?'':'none'}
   ['ep2','ep4','ep5'].forEach(k=>{const e=g(k);if(e)e.addEventListener('input',draw)});
+  // --- ลาก / ซูม ---
+  const P=new Map();let d0=0,z0=1;
+  const fr=g('im45fr');
+  fr.addEventListener('pointerdown',e=>{if(!st.im)return;fr.setPointerCapture(e.pointerId);P.set(e.pointerId,{x:e.clientX,y:e.clientY});if(P.size===2){const[a,b]=[...P.values()];d0=Math.hypot(a.x-b.x,a.y-b.y);z0=st.z}});
+  fr.addEventListener('pointermove',e=>{const q=P.get(e.pointerId);if(!q||!st.im)return;
+   if(P.size===2){P.set(e.pointerId,{x:e.clientX,y:e.clientY});const[a,b]=[...P.values()];const dd=Math.hypot(a.x-b.x,a.y-b.y);if(d0>0)setZ(z0*dd/d0);return}
+   const k=CW/fr.clientWidth;st.ox+=(e.clientX-q.x)*k;st.oy+=(e.clientY-q.y)*k;q.x=e.clientX;q.y=e.clientY;paint()});
+  const up=e=>{P.delete(e.pointerId)};fr.addEventListener('pointerup',up);fr.addEventListener('pointercancel',up);
+  fr.addEventListener('wheel',e=>{if(!st.im)return;e.preventDefault();setZ(st.z*Math.exp(-e.deltaY*0.0015))},{passive:false});
+  g('im45z').oninput=e=>setZ(+e.target.value);
+  g('im45zm').onclick=()=>setZ(st.z-0.2);g('im45zp').onclick=()=>setZ(st.z+0.2);
+  g('im45zr').onclick=()=>{st.ox=st.oy=0;setZ(1)};
+  // --- เลือกไฟล์ / เอาออก ---
   g('im45pick').onclick=()=>g('im45f').click();
   g('im45f').onchange=async e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;
-   try{st.blob=await shrink(f);st.del=false;if(st.pv)URL.revokeObjectURL(st.pv);st.pv=URL.createObjectURL(st.blob);draw()}catch(er){toast('ใช้รูปนี้ไม่ได้: '+er.message,6000)}};
-  g('im45del').onclick=()=>{st.blob=null;if(st.pv){URL.revokeObjectURL(st.pv);st.pv=null}st.del=!!(IMG[id]);draw()};
+   try{st.im=await loadImg(f);st.del=false;st.z=1;st.ox=st.oy=0;g('im45z').value=1;g('im45cr').style.display='';paint()}catch(er){toast('ใช้รูปนี้ไม่ได้: '+er.message,6000)}};
+  g('im45del').onclick=()=>{st.im=null;st.pv=null;st.del=!!IMG[id];g('im45cr').style.display='none';draw()};
   draw();
-  // ผูกการอัปโหลดเข้ากับปุ่ม 💾 บันทึก เดิม
+  // --- ผูกการอัปโหลดเข้ากับปุ่ม 💾 บันทึก เดิม ---
   const o=save.onclick;
   save.onclick=async function(ev){
-   if(st.blob||st.del){save.disabled=true;const t=save.textContent;save.textContent='กำลังบันทึกรูป…';
-    try{await applyImage(id,st)}catch(e){save.disabled=false;save.textContent=t;return toast('บันทึกรูปไม่สำเร็จ: '+e.message,9000)}}
+   if(st.im||st.del){save.disabled=true;const t=save.textContent;save.textContent='กำลังบันทึกรูป…';
+    try{if(st.im){st.blob=await new Promise((ok,no)=>cv.toBlob(b=>b?ok(b):no(new Error('ย่อรูปไม่ได้')),'image/jpeg',.82))}
+     await applyImage(id,st)}catch(e){save.disabled=false;save.textContent=t;return toast('บันทึกรูปไม่สำเร็จ: '+e.message,9000)}}
    return o?o.call(this,ev):undefined}}
  const ep=window.editProd;if(typeof ep==='function')window.editProd=function(id){const r=ep.apply(this,arguments);try{decorate(id)}catch(e){console.warn('[r45]',e)}return r};
 
@@ -4214,7 +4264,6 @@ async function autoColorAll(){if(!await dlg('ใส่สีตามหมว�
  if(typeof rpd==='function')window.rProd=function(){const r=rpd.apply(this,arguments);try{thumbs();loadImgs().then(thumbs)}catch(e){}return r};
 })();
 </script>
-
 
 <script>  
 if ('serviceWorker' in navigator) {
